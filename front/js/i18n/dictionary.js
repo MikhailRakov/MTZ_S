@@ -552,6 +552,16 @@ export const dictionary = {
   "км": { en: "km", zh: "公里", ja: "km" },
   "м": { en: "m", zh: "米", ja: "m" },
   "С": { en: "N", zh: "北", ja: "北" },
+  "⏳ Обработка на сервере...": { en: "⏳ Processing on the server...", zh: "⏳ 服务器处理中...", ja: "⏳ サーバー処理中..." },
+  "Архив загружен. Обработка на сервере, задача {0}...": { en: "Archive uploaded. Processing on the server, task {0}...", zh: "压缩包已上传。服务器处理中，任务 {0}...", ja: "アーカイブをアップロードしました。サーバー処理中、タスク {0}..." },
+  "Задача {0}: {1}": { en: "Task {0}: {1}", zh: "任务 {0}：{1}", ja: "タスク {0}：{1}" },
+  "Profiles.dat готов: станций {0}. Данные перенесены на вкладку «Profiles.dat» — проверьте параметры и продолжите генерацию сетки.": { en: "Profiles.dat is ready: {0} stations. The data has been moved to the “Profiles.dat” tab — check the parameters and continue generating the grid.", zh: "Profiles.dat 已就绪：{0} 个站点。数据已移至「Profiles.dat」标签页——请检查参数并继续生成网格。", ja: "Profiles.dat の準備ができました：観測点 {0} 個。データは「Profiles.dat」タブに移されました。パラメータを確認してグリッド生成を続けてください。" },
+  "Profiles.dat получен и подставлен на вкладку «Profiles.dat». Проверьте параметры и нажмите «Сгенерировать Coarse.dat».": { en: "Profiles.dat has been received and placed on the “Profiles.dat” tab. Check the parameters and click “Generate Coarse.dat”.", zh: "已获取 Profiles.dat 并填入「Profiles.dat」标签页。请检查参数并点击「生成 Coarse.dat」。", ja: "Profiles.dat を受信し「Profiles.dat」タブに入力しました。パラメータを確認して「Coarse.dat を生成」をクリックしてください。" },
+  "Сгенерировать Coarse.dat": { en: "Generate Coarse.dat", zh: "生成 Coarse.dat", ja: "Coarse.dat を生成" },
+  "Превышено время ожидания обработки": { en: "Processing wait time exceeded", zh: "等待处理超时", ja: "処理の待機時間を超過しました" },
+  "Сервер не вернул Profiles.dat": { en: "The server did not return Profiles.dat", zh: "服务器未返回 Profiles.dat", ja: "サーバーから Profiles.dat が返されませんでした" },
+  "Сервер не вернул идентификатор задачи": { en: "The server did not return a task id", zh: "服务器未返回任务 ID", ja: "サーバーからタスク ID が返されませんでした" },
+  "Некорректный ответ сервера": { en: "Invalid server response", zh: "服务器响应无效", ja: "サーバーの応答が不正です" },
 };
 
 export default dictionary;

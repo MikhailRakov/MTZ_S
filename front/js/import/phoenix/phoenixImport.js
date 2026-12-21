@@ -6,6 +6,7 @@ import { showHint } from '../../utils/onboardingHints.js';
 import { getCurrentSolutionID } from '../../utils/currentSolution.js';
 import { getCurrentToken } from '../../utils/currentToken.js';
 import { t, onChange } from '../../i18n/i18n.js';
+import { normalizeStationCode, buildImpedanceParams, pollImpedanceTask, fetchImpedanceResult } from './phoenixTaskClient.js';
 
 /**
  * Трансформация вывода calResponseCurves() в формат drawCalCurves().
@@ -296,6 +297,11 @@ export function disableCalCurvesEditor() {
 /** Хук сброса состояния замыкания initPhoenixImport (ставится при инициализации) */
 let _closureResetHook = null;
 
+/** Поколение сброса: растёт при каждом «Сбросить»/смене решения. Асинхронная
+ *  отправка задачи сравнивает своё поколение с текущим и молча выходит, чтобы
+ *  не перезаписать UI после сброса. */
+let _resetGeneration = 0;
+
 export function resetPhoenixUI() {
     const phoenixPreview = document.getElementById('phoenix-preview');
     const phoenixMessage = document.getElementById('phoenix-upload-message');
@@ -318,6 +324,7 @@ export function resetPhoenixUI() {
     destroyStationMap();
 
     // Сброс приватного состояния замыкания (zipBlob/stations и т.д.) — чистый лист
+    _resetGeneration++;
     if (_closureResetHook) _closureResetHook();
 }
 
@@ -327,7 +334,7 @@ export function resetPhoenixUI() {
  * Инициализация обработчиков импорта Phoenix.
  * Вызывается один раз при загрузке dashboard.
  */
-export function initPhoenixImport() {
+export function initPhoenixImport(profilesApi = null) {
     const uploadArea = document.getElementById('phoenix-upload-area');
     const fileInput = document.getElementById('phoenix-file-input');
     const preview = document.getElementById('phoenix-preview');
@@ -399,6 +406,7 @@ export function initPhoenixImport() {
         stations = [];
         activeStationIdx = 0;
         selectedCurveIdx = -1;
+        _resetGeneration++;
         preview.classList.add('hidden');
         fileInput.value = '';
         showMessage('', '');
@@ -1131,7 +1139,9 @@ export function initPhoenixImport() {
     }
 
     /**
-     * Отправка архива и метаданных на сервер.
+     * Отправка архива на серверную обработку (очередь impedance_queue
+     * MTZ_Phoenix): multipart → задача → опрос статуса → Profiles.dat →
+     * вкладка «Profiles.dat».
      */
     async function submitPhoenixData() {
         const solutionId = getCurrentSolutionId();
@@ -1149,82 +1159,128 @@ export function initPhoenixImport() {
             return;
         }
 
-        // Собрать отредактированные метаданные
-        const metadata = {
-            latitude: parseFloat(latInput?.value) || stationData?.latitude,
-            longitude: parseFloat(lonInput?.value) || stationData?.longitude,
-            elevation: parseFloat(elevInput?.value) || stationData?.elevation,
-            declination: parseFloat(declInput?.value) || stationData?.declination,
-            stationId: stationData?.stationId,
-            instrument: stationData?.instrument,
-            firmware: stationData?.firmware,
-            startTime: stationData?.startTime,
-            exLength: stationData?.exLength,
-            eyLength: stationData?.eyLength,
-            hxSensor: stationData?.hxSensor,
-            hySensor: stationData?.hySensor,
-            hzSensor: stationData?.hzSensor,
-            sampleRate: stationData?.sampleRate,
-        };
+        // Правки координат из формы: сервер применит их к станции с этим кодом.
+        const stationCode = normalizeStationCode(stationData?.stationId);
+        const params = buildImpedanceParams({
+            stationId: stationCode,
+            latitude: latInput?.value,
+            longitude: lonInput?.value,
+            elevation: elevInput?.value,
+            declination: declInput?.value,
+        });
 
         const formData = new FormData();
         formData.append('file', zipBlob, zipBlob.name || 'phoenix_data.zip');
-        formData.append('metadata', JSON.stringify(metadata));
+        formData.append('params', JSON.stringify(params));
 
         progressEl?.classList.remove('hidden');
+        if (progressBar) progressBar.style.width = '0%';
+        if (progressPercent) progressPercent.textContent = '0%';
         submitBtn.disabled = true;
         submitBtn.textContent = '⏳ Загрузка...';
 
+        const gen = _resetGeneration;
+
         try {
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', `/api/users/self/solutions/${solutionId}/raw-upload`);
-            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            const task = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', '/api/impedance/tasks');
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable) {
-                    const pct = Math.round((e.loaded / e.total) * 100);
-                    if (progressBar) progressBar.style.width = `${pct}%`;
-                    if (progressPercent) progressPercent.textContent = `${pct}%`;
-                }
-            };
-
-            xhr.onload = () => {
-                submitBtn.disabled = false;
-                submitBtn.textContent = '🚀 Отправить на обработку';
-                progressEl?.classList.add('hidden');
-
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    try {
-                        const resp = JSON.parse(xhr.responseText);
-                        showMessage(` Архив загружен! Task ID: ${resp.task_id || '—'}. Данные поставлены в очередь на обработку.`, 'success');
-                        showHint('phoenix-submitted', submitBtn, 'Архив отправлен! Отслеживайте статус задачи в списке решений.', { position: 'top', autoHideMs: 6000 });
-                    } catch {
-                        showMessage(' Архив загружен успешно!', 'success');
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const pct = Math.round((e.loaded / e.total) * 100);
+                        if (progressBar) progressBar.style.width = `${pct}%`;
+                        if (progressPercent) progressPercent.textContent = `${pct}%`;
                     }
-                } else {
+                };
+
+                xhr.onload = () => {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        try {
+                            resolve(JSON.parse(xhr.responseText));
+                        } catch {
+                            reject(new Error('Некорректный ответ сервера'));
+                        }
+                        return;
+                    }
                     let errMsg = `Ошибка сервера (${xhr.status})`;
                     try {
                         const err = JSON.parse(xhr.responseText);
                         errMsg = err.error || err.message || errMsg;
                     } catch {}
-                    showMessage(errMsg, 'error');
-                }
-            };
+                    reject(new Error(errMsg));
+                };
+                xhr.onerror = () => reject(new Error('Ошибка сети при загрузке'));
+                xhr.send(formData);
+            });
 
-            xhr.onerror = () => {
+            if (!task || !task.task_id) {
+                throw new Error('Сервер не вернул идентификатор задачи');
+            }
+
+            if (progressBar) progressBar.style.width = '100%';
+            if (progressPercent) progressPercent.textContent = '100%';
+            submitBtn.textContent = t('⏳ Обработка на сервере...');
+            showMessage(t('Архив загружен. Обработка на сервере, задача {0}...', task.task_id), 'info');
+
+            const statusLabels = {
+                pending: t('В очереди'),
+                processing: t('Обработка на сервере...'),
+            };
+            const done = await pollImpedanceTask(task.task_id, {
+                token,
+                initialDelayMs: 1500,
+                maxDelayMs: 8000,
+                deadlineMs: 60 * 60 * 1000,
+                isCancelled: () => gen !== _resetGeneration,
+                onStatus: (st) => {
+                    const label = statusLabels[st.status] || st.status;
+                    showMessage(t('Задача {0}: {1}', task.task_id, label), 'info');
+                    submitBtn.textContent = `⏳ ${label}`;
+                },
+            });
+
+            if (gen !== _resetGeneration) {
+                // Пользователь нажал «Сбросить» — не трогаем UI.
+                return;
+            }
+
+            const result = await fetchImpedanceResult(task.task_id, { token });
+
+            const profilesFile = new File([result.profiles_dat], 'Profiles.dat', { type: 'text/plain' });
+
+            if (profilesApi && typeof profilesApi.fallbackToProfilesGeneration === 'function') {
+                profilesApi.fallbackToProfilesGeneration(profilesFile);
+            } else {
+                // Запасной путь: положить файл прямо во вкладку Profiles.dat.
+                const profilesTab = document.querySelector('.import-tab[data-tab="profiles"]');
+                if (profilesTab) profilesTab.click();
+                const input = document.getElementById('profiles-file-input');
+                if (input) {
+                    const dt = new DataTransfer();
+                    dt.items.add(profilesFile);
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+
+            const used = Array.isArray(result.used_stations) ? result.used_stations.length : (result.used ? result.used.length : 0);
+            showMessage(t('Profiles.dat готов: станций {0}. Данные перенесены на вкладку «Profiles.dat» — проверьте параметры и продолжите генерацию сетки.', used), 'success');
+            showHint('phoenix-submitted', submitBtn, 'Profiles.dat получен и подставлен на вкладку «Profiles.dat». Проверьте параметры и нажмите «Сгенерировать Coarse.dat».', { position: 'top', autoHideMs: 8000 });
+            console.log('[PHOENIX] impedance task done:', done.task_id, done.result_summary || result.summary || '');
+
+        } catch (err) {
+            if (err && err.message === 'Отменено') return;
+            if (gen === _resetGeneration) {
+                showMessage(err && err.message ? err.message : t('Ошибка обработки'), 'error');
+            }
+        } finally {
+            if (gen === _resetGeneration) {
                 submitBtn.disabled = false;
                 submitBtn.textContent = '🚀 Отправить на обработку';
                 progressEl?.classList.add('hidden');
-                showMessage('Ошибка сети при загрузке', 'error');
-            };
-
-            xhr.send(formData);
-
-        } catch (err) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = '🚀 Отправить на обработку';
-            progressEl?.classList.add('hidden');
-            showMessage(`Ошибка: ${err.message}`, 'error');
+            }
         }
     }
 

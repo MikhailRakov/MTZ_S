@@ -200,6 +200,24 @@ describe('parseCalFile', () => {
         assert.equal(result.rowSize, 128, 'CLB файлы обычно имеют rowSize=128');
     });
 
+    test('должен парсить 56-байтовые строки (1339.CLB / 1369.CLB)', () => {
+        // Раньше парсер знал только stride 32 и 128 и отвергал эти файлы
+        // («Не удалось определить структуру таблицы калибровки»).
+        for (const fileName of ['1339.CLB', '1369.CLB']) {
+            const filePath = join(TEST_DATA_DIR, 'Cal', fileName);
+            const result = parseCalFile(readFileAsArrayBuffer(filePath));
+            assert.ok(result, `${fileName}: результат не null`);
+            assert.equal(result.rowSize, 56, `${fileName}: rowSize=56`);
+            assert.ok(result.rows.length > 0, `${fileName}: есть строки`);
+            for (const row of result.rows) {
+                assert.ok(row.type >= 2 && row.type <= 5, `${fileName}: тип строки 2..5`);
+                assert.equal(row.values.length, 12, `${fileName}: 12 значений в строке`);
+                assert.ok(row.periodUs > 0 && row.freqHz > 0, `${fileName}: период/частота`);
+            }
+            assert.ok(calResponseCurves(result).length > 0, `${fileName}: есть кривые`);
+        }
+    });
+
     test('должен выбрасывать ошибку для невалидного файла', () => {
         // Создаем буфер с невалидными данными
         const invalidBuffer = new Uint8Array(200).buffer;
@@ -210,23 +228,20 @@ describe('parseCalFile', () => {
     });
 
     test('должен обрабатывать файлы с разными stride', () => {
-        // Проверяем все CLC файлы в директории Cal
+        // Проверяем все CLC файлы в директории Cal — без try/catch:
+        // каждый файл из набора обязан разбираться.
         const calDir = join(TEST_DATA_DIR, 'Cal');
         const files = [
             'COIL2430.CLC', 'AMTC1047.CLC', 'NONE.CLC', 'CHZ.CLC',
-            '1482.CLB', '1333.CLB', '2853.CLB'
+            '1482.CLB', '1333.CLB', '2853.CLB', '1339.CLB', '1369.CLB'
         ];
         
         for (const fileName of files) {
             const filePath = join(calDir, fileName);
-            try {
-                const buffer = readFileAsArrayBuffer(filePath);
-                const result = parseCalFile(buffer);
-                assert.ok(result.rows.length > 0, `${fileName}: должны быть строки`);
-            } catch (e) {
-                // Некоторые файлы могут быть в нестандартном формате (1339.CLB, 1369.CLB)
-                console.log(`Предупреждение: ${fileName} не парсится: ${e.message}`);
-            }
+            const buffer = readFileAsArrayBuffer(filePath);
+            const result = parseCalFile(buffer);
+            assert.ok(result.rows.length > 0, `${fileName}: должны быть строки`);
+            assert.ok(result.rowSize >= 8 && result.rowSize % 8 === 0, `${fileName}: rowSize кратен 8`);
         }
     });
 });
