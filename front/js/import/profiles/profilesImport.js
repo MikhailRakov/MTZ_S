@@ -1,6 +1,7 @@
 // Import UI: Profiles.dat + Coarse-генератор
 import { CoarseGenerator } from './coarseGenerator.js';
 import { showVolumeModal } from '../../utils/resultViewer.js';
+import { t, getLocale } from '../../i18n/i18n.js';
 
 let generatorInstance = null;
 let _initialized = false;
@@ -250,15 +251,15 @@ export function initProfilesImport() {
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">X (север) протяженность</div>
-                            <div class="stat-value">${Math.round(xExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(xExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Y (восток) протяженность</div>
-                            <div class="stat-value">${Math.round(yExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(yExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Z глубина</div>
-                            <div class="stat-value">${Math.round(zExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(zExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Первый Z слой</div>
@@ -270,13 +271,13 @@ export function initProfilesImport() {
                     gridVisualization.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 } catch (vizError) {
                     console.error('Visualization error:', vizError);
-                    alert('Ошибка визуализации: ' + vizError.message);
+                    alert(t('Ошибка визуализации: {0}', vizError.message));
                 }
             }, 100);
 
         } catch (error) {
             console.error('Error generating coarse:', error);
-            alert('Ошибка генерации сетки: ' + error.message);
+            alert(t('Ошибка генерации сетки: {0}', error.message));
         }
     });
 
@@ -286,7 +287,7 @@ export function initProfilesImport() {
             generator.downloadCoarse('Coarse.dat');
         } catch (error) {
             console.error('Error downloading coarse:', error);
-            alert('Ошибка скачивания: ' + error.message);
+            alert(t('Ошибка скачивания: {0}', error.message));
         }
     });
 
@@ -319,7 +320,7 @@ export function initProfilesImport() {
 
         } catch (error) {
             console.error('Error using generated coarse:', error);
-            alert('Ошибка: ' + error.message);
+            alert(t('Ошибка: {0}', error.message));
         }
     });
     // Объёмный просмотр сгенерированной Coarse-сетки С РЕДАКТИРОВАНИЕМ:
@@ -329,7 +330,7 @@ export function initProfilesImport() {
     volumeCoarseBtn?.addEventListener('click', async () => {
         const coarse = generator.generatedCoarse;
         if (!coarse) {
-            alert('Сначала сгенерируйте сетку');
+            alert(t('Сначала сгенерируйте сетку'));
             return;
         }
         const { config, xCells, yCells, zCells } = coarse;
@@ -373,14 +374,14 @@ export function initProfilesImport() {
         if (n > 0) {
             statusEl.classList.remove('hidden');
             statusEl.innerHTML =
-                `✏️ <strong>Изменено ячеек: ${n.toLocaleString('ru-RU')}</strong> — ` +
+                `✏️ <strong>Изменено ячеек: ${n.toLocaleString(getLocale())}</strong> — ` +
                 `сопротивления отличаются от фона (${coarse.config.defaultRho} Ω·м). ` +
                 `Coarse.dat будет пересобран при скачивании или отправке на расчёт.`;
         } else {
             statusEl.classList.add('hidden');
         }
         // Обновить подпись у готового файла, если он уже добавлен
-        const modified = n > 0 ? `, изменено ${n.toLocaleString('ru-RU')} ячеек` : '';
+        const modified = n > 0 ? `, изменено ${n.toLocaleString(getLocale())} ячеек` : '';
         const wasAttached = readyCoarseName && readyCoarseName.textContent.includes('сгенерирован');
         if (wasAttached) {
             readyCoarseName.textContent = `✓ Coarse.dat (сгенерирован${modified})`;

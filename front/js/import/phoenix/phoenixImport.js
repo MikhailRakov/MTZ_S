@@ -5,6 +5,7 @@ import { stationPlotLayout, findNearestStationPoint, drawStationPlot } from './s
 import { showHint } from '../../utils/onboardingHints.js';
 import { getCurrentSolutionID } from '../../utils/currentSolution.js';
 import { getCurrentToken } from '../../utils/currentToken.js';
+import { t, onChange } from '../../i18n/i18n.js';
 
 /**
  * Трансформация вывода calResponseCurves() в формат drawCalCurves().
@@ -107,7 +108,7 @@ export function buildCurveOptions(curvesList) {
     const opts = [{ value: -1, label: '✏️ Все кривые' }];
     if (Array.isArray(curvesList)) {
         curvesList.forEach((entry, i) => {
-            opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : 'кривая ' + (i + 1)}` });
+            opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : t('кривая {0}', i + 1)}` });
         });
     }
     return opts;
@@ -742,12 +743,12 @@ export function initPhoenixImport() {
         ctx.fillStyle = '#64748b';
         ctx.font = '11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Частота (Гц)', W / 2, H - 5);
+        ctx.fillText(t('Частота (Гц)'), W / 2, H - 5);
 
         ctx.save();
         ctx.translate(14, H / 2);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText('|H(f)| / φ(f)', 0, 0);
+        ctx.fillText(t('|H(f)| / φ(f)'), 0, 0);
         ctx.restore();
 
         // Логарифмические метки частоты
@@ -1277,4 +1278,16 @@ export function initPhoenixImport() {
         activeStationIdx = 0;
         selectedCurveIdx = -1;
     };
+
+    // Canvas-подписи (схема станций, калибровочные кривые) не видны
+    // MutationObserver — перерисовываем их при смене языка.
+    onChange(() => {
+        try {
+            if (stations.length > 0) renderStationPlot();
+            if (calCurvesList.length > 0) drawCalCurves(calCurvesList);
+            if (stationData) populateStationInfo(stationData);
+        } catch (err) {
+            console.warn('[PHOENIX] i18n redraw failed:', err);
+        }
+    });
 }

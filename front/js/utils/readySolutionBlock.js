@@ -10,6 +10,7 @@
 // Распакованные .vtr сохраняются в IndexedDB с ключом, включающим ВЕРСИЮ —
 // одноимённые файлы разных запусков не перетирают друг друга.
 import { showVtrViewer } from './vtrViewer.js';
+import { getLocale } from '../i18n/i18n.js';
 
 const DB_NAME = 'mtz_solutions';
 const DB_STORE = 'vtr_files';
@@ -155,7 +156,7 @@ async function fetchVersions(solutionId, idToken, files) {
 function formatVersionDate(iso) {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return 'дата неизвестна';
-    return d.toLocaleString('ru-RU', {
+    return d.toLocaleString(getLocale(), {
         day: '2-digit', month: '2-digit', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
     });

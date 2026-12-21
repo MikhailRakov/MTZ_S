@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>3D MT Inversion - Login</title>
+    <title>3D MT Inversion — Вход</title>
     <link rel="stylesheet" href="/css/styles.css">
     <link rel="icon" type="image/gif" href="a_ficon.gif">
 
@@ -35,6 +35,8 @@
         </div>
     </div>
 
+    <script type="module" src="/js/i18n/i18n.js"></script>
+
     <script src="/js/config/firebase-config.js"></script>
 
     <script>
@@ -57,6 +59,7 @@
                 'prompt': 'select_account'
             });
 
+            const _t = (window.mtzI18n && window.mtzI18n.t) ? window.mtzI18n.t.bind(window.mtzI18n) : (x, ...p) => x.replace(/\{(\d+)\}/g, (w, i) => (p[Number(i)] === undefined ? w : String(p[Number(i)])));
             firebase.auth().signInWithPopup(provider)
                 .then((result) => {
                     console.log("Вход успешен:", result.user.uid);
@@ -64,7 +67,7 @@
                 })
                 .catch((error) => {
                     console.error("Ошибка входа:", error);
-                    errorEl.textContent = "Ошибка входа: " + error.message;
+                    errorEl.textContent = _t("Ошибка входа: {0}", error.message);
                     errorEl.classList.remove('hidden');
                 });
         });

@@ -2,6 +2,7 @@
 // Парсит XML, извлекает координаты и значения удельного сопротивления
 // и отображает 3D модель через общий ResultViewer
 import { ResultViewer } from './resultViewer.js';
+import { getLocale } from '../i18n/i18n.js';
 
 let vtrViewerInstance = null;
 
@@ -333,7 +334,7 @@ export async function showVtrViewer(vtrText, fileName) {
 // Форматирует метры с группировкой разрядов: 2193934 -> "2 193 934"
 function formatMeters(v) {
     if (!isFinite(v)) return '—';
-    return Math.round(v).toLocaleString('ru-RU');
+    return Math.round(v).toLocaleString(getLocale());
 }
 
 // Форматирует Ω·м для подписей: 1.23, 12.3, 123, 1.2K, 1.2e+4

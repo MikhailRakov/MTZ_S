@@ -16,6 +16,7 @@
 
 import { ResultViewer } from './resultViewer.js';
 import { formatRho } from './colorScaleLegend.js';
+import { t, getLocale } from '../i18n/i18n.js';
 
 let _volumeViewerInstance = null;
 
@@ -124,11 +125,11 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
                 </div>
                 <div>
                     <div style="color: var(--color-text-tertiary);">Область (X × Y)</div>
-                    <div style="color: var(--color-primary); font-weight: 600;">${Math.round(xExtent).toLocaleString('ru-RU')} × ${Math.round(yExtent).toLocaleString('ru-RU')} м</div>
+                    <div style="color: var(--color-primary); font-weight: 600;">${Math.round(xExtent).toLocaleString(getLocale())} × ${Math.round(yExtent).toLocaleString(getLocale())} м</div>
                 </div>
                 <div>
                     <div style="color: var(--color-text-tertiary);">Глубина</div>
-                    <div style="color: var(--color-primary); font-weight: 600;">${Math.round(zExtent).toLocaleString('ru-RU')} м</div>
+                    <div style="color: var(--color-primary); font-weight: 600;">${Math.round(zExtent).toLocaleString(getLocale())} м</div>
                 </div>
                 <div>
                     <div style="color: var(--color-text-tertiary);">Диапазон ρ</div>
@@ -174,7 +175,7 @@ function _setupEditingPanel(viewer, modal, editing, defaultRho, modelData) {
 
     const updateCount = () => {
         const n = editing.getModifiedCount ? editing.getModifiedCount() : 0;
-        countEl.textContent = `Изменено ячеек: ${n.toLocaleString('ru-RU')}`;
+        countEl.textContent = `Изменено ячеек: ${n.toLocaleString(getLocale())}`;
         countEl.classList.toggle('has-edits', n > 0);
     };
 
@@ -194,8 +195,8 @@ function _setupEditingPanel(viewer, modal, editing, defaultRho, modelData) {
                 hoverEl.textContent = 'Наведите курсор на ячейку…';
                 return;
             }
-            const dTop = Math.round(info.depthTop).toLocaleString('ru-RU');
-            const dBot = Math.round(info.depthBottom).toLocaleString('ru-RU');
+            const dTop = Math.round(info.depthTop).toLocaleString(getLocale());
+            const dBot = Math.round(info.depthBottom).toLocaleString(getLocale());
             hoverEl.textContent =
                 `Ячейка [X:${info.ix}, Y:${info.iy}, Z:${info.iz}] · ` +
                 `глубина ${dTop}–${dBot} м · ρ = ${formatRho(info.rho)} Ом·м`;
@@ -203,7 +204,7 @@ function _setupEditingPanel(viewer, modal, editing, defaultRho, modelData) {
         onSelectionChanged: (n) => {
             applyBtn.disabled = n === 0;
             applyBtn.textContent = n > 0
-                ? `Применить к выделенным (${n.toLocaleString('ru-RU')})`
+                ? `Применить к выделенным (${n.toLocaleString(getLocale())})`
                 : 'Применить к выделенным';
         },
     });
@@ -229,7 +230,7 @@ function _setupEditingPanel(viewer, modal, editing, defaultRho, modelData) {
     const layerSlider = modal.querySelector('#volume-edit-layer');
     const layerOn = modal.querySelector('#volume-edit-layer-on');
     const layerInfo = modal.querySelector('#volume-edit-layer-info');
-    const fmtM = (v) => Math.round(v).toLocaleString('ru-RU');
+    const fmtM = (v) => Math.round(v).toLocaleString(getLocale());
     const updateLayerInfo = () => {
         const k = parseInt(layerSlider.value, 10);
         const dr = viewer.getLayerDepthRange(k);
@@ -326,7 +327,7 @@ function _setupEditingPanel(viewer, modal, editing, defaultRho, modelData) {
     applyBtn.addEventListener('click', () => {
         const rho = parseFloat(rhoInput.value);
         if (!(rho > 0) || !isFinite(rho)) {
-            alert('Введите корректное положительное сопротивление');
+            alert(t('Введите корректное положительное сопротивление'));
             return;
         }
         viewer.applyRhoToSelection(rho);

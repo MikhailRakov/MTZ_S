@@ -473,6 +473,8 @@
         </div>
     </div>
 
+    <script type="module" src="/js/i18n/i18n.js"></script>
+
     <script>
         let currentSizeTab = 'uniform';
         let currentResTab = 'uniform';
@@ -851,7 +853,8 @@
             URL.revokeObjectURL(url);
             
             // Показываем уведомление
-            alert(' Файл Coarse.dat успешно сгенерирован и скачан!');
+            const _t = (window.mtzI18n && window.mtzI18n.t) ? window.mtzI18n.t.bind(window.mtzI18n) : (x) => x;
+            alert(_t(' Файл Coarse.dat успешно сгенерирован и скачан!'));
         }
     </script>
 </body>

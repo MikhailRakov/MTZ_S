@@ -4,6 +4,7 @@ import { setCurrentSolutionID } from './currentSolution.js';
 import { resetCoarseGenerator } from './dashboardCoarseIntegration.js';
 import { ResultViewer } from './resultViewer.js';
 import { displayReadySolution } from './readySolutionBlock.js';
+import { t, getLocale } from '../i18n/i18n.js';
 
 let currentIdToken = null;
 let resultViewerInstance = null;
@@ -91,11 +92,11 @@ function setupRerunButton(solutionId, idToken) {
     const btn = detailsContainerEl?.querySelector('#rerun-solution-btn');
     if (!btn) return;
     btn.addEventListener('click', async () => {
-        const confirmed = window.confirm(
+        const confirmed = window.confirm(t(
             'Перезапустить расчёт этого решения?\n\n' +
             'Исходные данные будут отправлены в очередь заново. ' +
             'Прежние версии результатов сохранятся в истории.'
-        );
+        ));
         if (!confirmed) return;
 
         btn.disabled = true;
@@ -118,7 +119,7 @@ function setupRerunButton(solutionId, idToken) {
             startStatusPolling(solutionId, idToken);
         } catch (err) {
             console.error('[SOLUTION DETAILS] Ошибка перезапуска решения:', err);
-            alert(`Не удалось перезапустить решение: ${err.message}`);
+            alert(t('Не удалось перезапустить решение: {0}', err.message));
             btn.disabled = false;
             btn.textContent = '🔄 Перезапустить расчёт';
         }
@@ -181,7 +182,7 @@ function renderFiles(files, container, solutionId, idToken) {
   container.innerHTML = '';
   files.forEach(file => {
     const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-    const date = new Date(file.last_modified).toLocaleDateString('ru-RU', {
+    const date = new Date(file.last_modified).toLocaleDateString(getLocale(), {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric'
@@ -266,7 +267,7 @@ async function viewFile(solutionId, fileKey, fileName, idToken) {
     }
   } catch (error) {
     console.error('Error viewing file:', error);
-    alert('Ошибка при просмотре файла: ' + error.message);
+    alert(t('Ошибка при просмотре файла: {0}', error.message));
   }
 }
 
@@ -289,7 +290,7 @@ async function downloadFile(solutionId, fileKey, idToken) {
     URL.revokeObjectURL(url);
   } catch (error) {
     console.error('Error downloading file:', error);
-    alert('Ошибка при скачивании файла: ' + error.message);
+    alert(t('Ошибка при скачивании файла: {0}', error.message));
   }
 }
 
@@ -410,11 +411,11 @@ async function show3DResultViewer(fileContent, fileName) {
         </div>
         <div>
           <div style="color: var(--color-text-tertiary);">Область (X × Y)</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(xExtent).toLocaleString('ru-RU')} × ${Math.round(yExtent).toLocaleString('ru-RU')} м</div>
+          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(xExtent).toLocaleString(getLocale())} × ${Math.round(yExtent).toLocaleString(getLocale())} м</div>
         </div>
         <div>
           <div style="color: var(--color-text-tertiary);">Глубина</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(zExtent).toLocaleString('ru-RU')} м</div>
+          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(zExtent).toLocaleString(getLocale())} м</div>
         </div>
         <div>
           <div style="color: var(--color-text-tertiary);">Мин. сопротивление</div>

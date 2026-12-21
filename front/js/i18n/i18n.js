@@ -42,6 +42,16 @@ export function getLanguage() {
     return currentLang;
 }
 
+/** BCP-47 локаль для Intl / toLocale* (даты, числа). */
+export function getLocale() {
+    switch (currentLang) {
+        case 'en': return 'en-US';
+        case 'zh': return 'zh-CN';
+        case 'ja': return 'ja-JP';
+        default: return 'ru-RU';
+    }
+}
+
 const TRANSLATABLE_ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
 
 function shouldSkip(node) {
@@ -58,8 +68,22 @@ function translateTextNode(node) {
     const raw = node.nodeValue;
     if (!raw || !raw.trim()) return;
 
-    const base = originalText.has(node) ? originalText.get(node) : raw;
-    if (!originalText.has(node)) originalText.set(node, raw);
+    let base;
+    if (!originalText.has(node)) {
+        base = raw;
+        originalText.set(node, raw);
+    } else {
+        base = originalText.get(node);
+        // JS мог сам поменять текст узла после того, как мы его перевели
+        // (например, статус «Ожидание» → «Завершено»). Тогда старое значение
+        // в originalText устарело: новое русское содержимое становится новым
+        // исходником, иначе узел навсегда «залипнет» на старом переводе.
+        const currentTranslation = translateString(base, currentLang, compiled);
+        if (raw !== base && raw !== currentTranslation) {
+            base = raw;
+            originalText.set(node, base);
+        }
+    }
 
     const next = translateString(base, currentLang, compiled);
     if (next !== raw) node.nodeValue = next;
@@ -74,7 +98,14 @@ function translateElementAttrs(el) {
         const raw = el.getAttribute && el.getAttribute(attr);
         if (!raw) continue;
         if (!(attr in store)) store[attr] = raw;
-        const base = store[attr];
+        let base = store[attr];
+        // Аналогично translateTextNode: JS мог переписать атрибут (placeholder,
+        // title) уже после перевода — принимаем новое значение за исходник.
+        const currentTranslation = translateString(base, currentLang, compiled);
+        if (raw !== base && raw !== currentTranslation) {
+            base = raw;
+            store[attr] = base;
+        }
         const next = translateString(base, currentLang, compiled);
         if (next !== raw && el.setAttribute) el.setAttribute(attr, next);
     }
@@ -287,6 +318,10 @@ export function initI18n() {
 
     titleOriginal = document.title || '';
     document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : currentLang;
+    if (titleOriginal && currentLang !== 'ru') {
+        const translatedTitle = translateString(titleOriginal, currentLang, compiled);
+        if (translatedTitle !== titleOriginal) document.title = translatedTitle;
+    }
 
     // Переключатели: страница сама решает, где им быть.
     for (const host of document.querySelectorAll('.lang-switch-mount')) {

@@ -2,6 +2,7 @@
 import { convertSimpegToProfiles, buildSimpegModelData, buildCoarseFromSimpeg } from './simpegProfilesConverter.js';
 import { showVolumeModal } from '../../utils/resultViewer.js';
 import { showHint } from '../../utils/onboardingHints.js';
+import { t } from '../../i18n/i18n.js';
 
 /**
  * Инициализация обработчиков импорта SimPEG.
@@ -56,7 +57,7 @@ export function initSimpegImport(profilesApi) {
     // Handle SimPEG .npz file upload and convert to Profiles.dat
     async function handleSimpegFile(file) {
         if (!file.name.endsWith('.npz')) {
-            alert('Пожалуйста, выберите файл с расширением .npz');
+            alert(t('Пожалуйста, выберите файл с расширением .npz'));
             return;
         }
 
@@ -161,7 +162,7 @@ export function initSimpegImport(profilesApi) {
     // Convert SimPEG button
     convertSimpegBtn?.addEventListener('click', () => {
         if (!simpegProfilesData || !simpegProfilesFile) {
-            alert('Сначала загрузите .npz файл');
+            alert(t('Сначала загрузите .npz файл'));
             return;
         }
 
@@ -173,7 +174,7 @@ export function initSimpegImport(profilesApi) {
     // Download converted Profiles.dat
     downloadProfilesBtn?.addEventListener('click', () => {
         if (!simpegProfilesData) {
-            alert('Нет данных для скачивания');
+            alert(t('Нет данных для скачивания'));
             return;
         }
         const blob = new Blob([simpegProfilesData], { type: 'text/plain' });
@@ -190,16 +191,16 @@ export function initSimpegImport(profilesApi) {
     // Объёмная модель SimPEG (.npz) — тот же стиль, что у готовых решений
     simpegVolumeBtn?.addEventListener('click', async () => {
         if (!simpegModelData) {
-            alert('В загруженном .npz нет данных модели (sigma_model / mesh_*). Объёмный просмотр недоступен.');
+            alert(t('В загруженном .npz нет данных модели (sigma_model / mesh_*). Объёмный просмотр недоступен.'));
             return;
         }
-        await showVolumeModal(simpegModelData, 'Модель проводимости SimPEG (объём)');
+        await showVolumeModal(simpegModelData, t('Модель проводимости SimPEG (объём)'));
     });
 
     // Use converted Profiles.dat for coarse generation
     useConvertedProfilesBtn?.addEventListener('click', () => {
         if (!simpegProfilesFile) {
-            alert('Сначала конвертируйте файл');
+            alert(t('Сначала конвертируйте файл'));
             return;
         }
 
@@ -213,7 +214,7 @@ export function initSimpegImport(profilesApi) {
                 coarseFromMesh = buildCoarseFromSimpeg(simpegNpz);
             } catch (err) {
                 console.error('[SIMPEG→COARSE]', err);
-                alert(`Не удалось построить Coarse.dat из сетки .npz:\n${err.message}`);
+                alert(t('Не удалось построить Coarse.dat из сетки .npz:\n{0}', err.message));
                 return;
             }
         }
@@ -221,7 +222,7 @@ export function initSimpegImport(profilesApi) {
             profilesApi.attachConvertedFiles(simpegProfilesFile, coarseFromMesh);
             return;
         }
-        alert("Нет сети в .npz");
+        alert(t('Нет сети в .npz'));
 
         // Fallback: нет данных сетки — прежний путь через генератор по станциям
         profilesApi.fallbackToProfilesGeneration(simpegProfilesFile);

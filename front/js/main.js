@@ -6,6 +6,7 @@ import { handleFileUpload } from './utils/upload_file_form.js'
 import { initCoarseGenerator } from './utils/dashboardCoarseIntegration.js';
 import { initPhoenixImport } from './import/phoenix/phoenixImport.js';
 import { setCurrentToken } from './utils/currentToken.js';
+import { t } from './i18n/i18n.js';
 export { currentIDToken}
 
 
@@ -308,7 +309,7 @@ window.requestDownload = async function(s3Key) {
     
   } catch (error) {
     console.error(`[DOWNLOAD] Ошибка:`, error);
-    alert(`Не удалось скачать: ${error.message}`);
+    alert(t('Не удалось скачать: {0}', error.message));
   }
 };
 
