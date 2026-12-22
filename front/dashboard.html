@@ -94,6 +94,7 @@
                 <div class="import-tabs">
                     <button class="import-tab active" data-tab="profiles"> Profiles.dat</button>
                     <button class="import-tab" data-tab="simpeg"> SimPEG (.npz)</button>
+                    <button class="import-tab" data-tab="phoenix"> Phoenix (raw)</button>
                 </div>
 
                 <!-- Profiles.dat Import Tab Content -->
@@ -240,6 +241,41 @@
                             </div>
                             <div id="simpeg-stats" class="grid-stats"></div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Phoenix Import Tab Content -->
+                <div id="tab-phoenix" class="import-tab-content">
+                    <div class="simpeg-import-section">
+                        <div class="generator-header">
+                            <h4 style="color: var(--color-primary); margin: 0;">📦 Импорт Phoenix (raw)</h4>
+                        </div>
+                        <p style="color: var(--color-text-secondary); margin: 16px 0;">
+                            Загрузите zip-архив с сырыми данными Phoenix. Архив будет отправлен в S3, а задача конвертации — в очередь phoenix_conversion_tasks.
+                        </p>
+                        <div class="generator-upload-area" id="phoenix-upload-area">
+                            <div style="font-size: 3em; margin-bottom: 10px;">📦</div>
+                            <p><strong>Загрузите .zip архив Phoenix</strong></p>
+                            <p style="font-size: 0.9em; color: var(--color-text-tertiary); margin-top: 8px;">
+                                TBL, CLB/CLC и временные ряды .TSn
+                            </p>
+                            <input type="file" id="phoenix-file-input" accept=".zip" style="display: none;">
+                        </div>
+
+                        <div id="phoenix-controls" class="generator-controls hidden">
+                            <div id="phoenix-file-info" class="profiles-info"></div>
+                            <button type="button" id="phoenix-submit-btn" class="btn" style="width: 100%; margin-top: 16px;">
+                                🚀 Отправить на конвертацию
+                            </button>
+                        </div>
+
+                        <div id="phoenix-upload-progress" class="upload-progress hidden">
+                            <div class="progress-bar-container">
+                                <div id="phoenix-progress-bar" class="progress-bar" style="width: 0%;"></div>
+                            </div>
+                            <div id="phoenix-progress-percent">0%</div>
+                        </div>
+                        <div id="phoenix-upload-message" class="upload-message hidden"></div>
                     </div>
                 </div>
 
