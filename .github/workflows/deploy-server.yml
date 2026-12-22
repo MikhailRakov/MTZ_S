@@ -76,9 +76,7 @@ jobs:
           
           docker run -d --name mtz-server \
             --restart unless-stopped \
-            --add-host=host.docker.internal:host-gateway \
             -p 127.0.0.1:8080:8080 \
-            -e PHOENIX_API_URL="${{ vars.PHOENIX_API_URL || 'http://host.docker.internal:8082' }}" \
             -e RABBITMQ_URL="${{ secrets.RABBITMQ_URL }}" \
             -e PORT=8080 \
             -e AWS_S3_ENDPOINT="${{ secrets.AWS_S3_ENDPOINT }}" \

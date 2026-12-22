@@ -312,7 +312,7 @@ window.requestDownload = async function(s3Key) {
   }
 };
 
-// Initialize Coarse Generator (вкладки Profiles / SimPEG / Phoenix)
+// Initialize Coarse Generator (вкладки Profiles / SimPEG)
 initCoarseGenerator();
 
 // === Queue Stats Widget (active consumers from RabbitMQ) ===

@@ -1,4 +1,4 @@
-// ===== Переключение вкладок импорта (Profiles.dat / SimPEG / Phoenix) =====
+// ===== Переключение вкладок импорта (Profiles.dat / SimPEG) =====
 
 /**
  * Инициализация переключения вкладок импорта.
@@ -8,7 +8,6 @@ export function initImportTabs() {
     const importTabs = document.querySelectorAll('.import-tab');
     const tabProfiles = document.getElementById('tab-profiles');
     const tabSimpeg = document.getElementById('tab-simpeg');
-    const tabPhoenix = document.getElementById('tab-phoenix');
 
     importTabs.forEach(tab => {
         tab.addEventListener('click', () => {
@@ -21,7 +20,6 @@ export function initImportTabs() {
             // Update tab content
             if (tabProfiles) tabProfiles.classList.toggle('active', targetTab === 'profiles');
             if (tabSimpeg) tabSimpeg.classList.toggle('active', targetTab === 'simpeg');
-            if (tabPhoenix) tabPhoenix.classList.toggle('active', targetTab === 'phoenix');
         });
     });
 }

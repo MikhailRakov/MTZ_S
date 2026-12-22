@@ -7,13 +7,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
-	//"strings"
 	"time"
 
 	"3dmtzinversionservice/internal/config"
-	"3dmtzinversionservice/internal/impedanceproxy"
 	"3dmtzinversionservice/internal/middleware"
 	"3dmtzinversionservice/internal/rabbitmq"
 	"3dmtzinversionservice/internal/user"
@@ -184,28 +181,6 @@ func main() {
 	logger.Info("register user handler")
 	handler := user.NewHandler(logger, firebaseApp, authClient, rabbitMgr, s3Client)
 	handler.Register(router)
-
-	// Прокси /api/impedance/* → MTZ_Phoenix API (очередь impedance_queue).
-	// Адрес апстрима: PHOENIX_API_URL (по умолчанию http://127.0.0.1:8082 —
-	// контейнеры MTZ_Phoenix на раннере поднимаются с --network host).
-	phoenixAPIURL := strings.TrimSpace(os.Getenv("PHOENIX_API_URL"))
-	if phoenixAPIURL == "" {
-		phoenixAPIURL = "http://127.0.0.1:8082"
-	}
-	verifyToken := func(ctx context.Context, idToken string) (string, error) {
-		tok, err := authClient.VerifyIDToken(ctx, idToken)
-		if err != nil {
-			return "", err
-		}
-		return tok.UID, nil
-	}
-	phoenixProxy, err := impedanceproxy.New(phoenixAPIURL, verifyToken, logger)
-	if err != nil {
-		logger.Errorf("impedance proxy: %v — /api/impedance/* отключён", err)
-	} else {
-		phoenixProxy.Register(router)
-		logger.Infof("impedance proxy registered: /api/impedance/* → %s", phoenixAPIURL)
-	}
 
 	defer rabbitMgr.Close() // Закрываем соединение при завершении
 	logger.Info("Starting server...")
