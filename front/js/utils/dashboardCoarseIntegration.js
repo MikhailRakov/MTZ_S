@@ -6,11 +6,13 @@
 //   js/import/importTabs.js — переключение вкладок
 import { initProfilesImport, isProfilesInitialized, resetProfiles } from '../import/profiles/profilesImport.js';
 import { initSimpegImport } from '../import/simpeg/simpegImport.js';
-import { initPhoenixImport } from '../import/phoenix/phoenixImport.js';
 import { initImportTabs } from '../import/importTabs.js';
+import { resetPhoenixUI, initPhoenixImport } from '../import/phoenix/phoenixImport.js';
+
+// Совместимость: main.js и тесты могут продолжать импортировать Phoenix-экспорты отсюда
+export { initPhoenixImport, disableCalCurvesEditor } from '../import/phoenix/phoenixImport.js';
 
 let simpegApi = null;
-let phoenixApi = null;
 
 /**
  * Инициализация всех вкладок импорта на dashboard.
@@ -19,12 +21,15 @@ let phoenixApi = null;
 export function initCoarseGenerator() {
     const profilesApi = initProfilesImport();
     if (!profilesApi) {
+        // Не страница dashboard — но Phoenix-вкладку всё равно инициализируем,
+        // если её разметка есть (сама initPhoenixImport выйдет, если нет DOM).
+        initPhoenixImport(null);
         return;
     }
 
     initImportTabs();
     simpegApi = initSimpegImport(profilesApi);
-    phoenixApi = initPhoenixImport();
+    initPhoenixImport(profilesApi);
 }
 
 /**
@@ -39,9 +44,7 @@ export function resetCoarseGenerator() {
     if (simpegApi) {
         simpegApi.resetUI();
     }
-    if (phoenixApi) {
-        phoenixApi.resetUI();
-    }
+    resetPhoenixUI();
 
     console.log('[COARSE GENERATOR] State reset for new solution');
 }
