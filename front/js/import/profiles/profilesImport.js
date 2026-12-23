@@ -2,6 +2,7 @@
 import { CoarseGenerator } from './coarseGenerator.js';
 import { showVolumeModal } from '../../utils/volumeModal.js';
 import { t, getLocale } from '../../i18n/i18n.js';
+import { escapeHtml } from '../../utils/html.js';
 
 let generatorInstance = null;
 let _initialized = false;
@@ -106,7 +107,7 @@ export function initProfilesImport() {
 
                 // Update UI
                 profilesUploadArea.innerHTML = `
-                    <p><strong>${file.name}</strong></p>
+                    <p><strong>${escapeHtml(file.name)}</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                         Загружено успешно
                     </p>
@@ -151,7 +152,7 @@ export function initProfilesImport() {
                     </div>
                     ${suggestedConfig.notes && suggestedConfig.notes.length > 0
                         ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
-                          suggestedConfig.notes.map(n => `<li>${n}</li>`).join('') + '</ul></div>'
+                          suggestedConfig.notes.map(n => `<li>${escapeHtml(n)}</li>`).join('') + '</ul></div>'
                         : ''}
                 `;
 
@@ -171,7 +172,7 @@ export function initProfilesImport() {
                 profilesUploadArea.innerHTML = `
                     <p><strong>Ошибка чтения файла</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-danger); margin-top: 8px;">
-                        ${error.message}
+                        ${escapeHtml(error.message)}
                     </p>
                 `;
             }

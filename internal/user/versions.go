@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -24,8 +25,22 @@ import (
 	"github.com/julienschmidt/httprouter"
 )
 
+// errAccessDenied — токен валиден, но аккаунт не входит в email allowlist
+// (ALLOWED_EMAIL_DOMAINS / ALLOWED_EMAILS).
+var errAccessDenied = errors.New("account is not allowed")
+
 // authenticateRequest — общая проверка Firebase-токена: возвращает UID.
+// Если middleware уже проверила токен и положила данные в контекст —
+// использует их (без повторного VerifyIDToken). Allowlist проверяется и здесь:
+// это защита в глубину для обработчиков, токен которым передаётся не в
+// заголовке Authorization (например, POST /api/users/self с idToken в теле).
 func (h *handler) authenticateRequest(r *http.Request) (string, error) {
+	if uid, email, ok := AuthInfoFromContext(r.Context()); ok {
+		if EmailAllowlistConfigured() && !IsEmailAllowed(email) {
+			return "", errAccessDenied
+		}
+		return uid, nil
+	}
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		return "", fmt.Errorf("authorization header is required")
@@ -42,7 +57,23 @@ func (h *handler) authenticateRequest(r *http.Request) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid id token")
 	}
+	if !EmailClaimsAllowed(token.Claims) {
+		return "", errAccessDenied
+	}
 	return token.UID, nil
+}
+
+// writeAuthError отвечает клиенту на ошибку authenticateRequest: 403 для
+// аккаунтов вне allowlist, 401 для отсутствующего/невалидного токена.
+// Текст ошибок статический, детали проверки токена наружу не утекают.
+func writeAuthError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errAccessDenied) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
+		return
+	}
+	http.Error(w, err.Error(), http.StatusUnauthorized)
 }
 
 // ResultVersion — архив результатов одного завершённого запуска
@@ -62,11 +93,11 @@ type ResultVersion struct {
 func (h *handler) GetSolutionVersions(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
@@ -154,11 +185,11 @@ func (h *handler) GetSolutionVersions(w http.ResponseWriter, r *http.Request, ps
 func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
@@ -166,7 +197,8 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	inputKey, inputName, err := h.findSolutionInput(r.Context(), uid, solutionID)
 	if err != nil {
 		h.logger.Errorf("Rerun: input archive not found for solution %s: %v", solutionID, err)
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusNotFound)
+		// Не раскрываем клиенту детали ошибок S3/внутренней логики
+		http.Error(w, `{"error":"input archive for solution not found"}`, http.StatusNotFound)
 		return
 	}
 
@@ -204,7 +236,9 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	if err := h.publishTask(r.Context(), body); err != nil {
 		h.logger.Errorf("Rerun: failed to publish task for solution %s: %v", solutionID, err)
 		// Отмечаем статус упавшим, чтобы интерфейс не завис на «в очереди»
-		if werr := h.writeFailedStatus(r.Context(), uid, solutionID, taskID, err.Error()); werr != nil {
+		// В status.json (его читает клиент) не пишем детали ошибки брокера —
+		// только общий текст; подробности остаются в логах сервера.
+		if werr := h.writeFailedStatus(r.Context(), uid, solutionID, taskID, "queue publish failed"); werr != nil {
 			h.logger.Errorf("Rerun: failed to write failed status: %v", werr)
 		}
 		http.Error(w, "Failed to send task to queue", http.StatusInternalServerError)

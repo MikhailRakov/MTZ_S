@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"cloud.google.com/go/firestore"
 	"github.com/julienschmidt/httprouter"
@@ -14,36 +15,13 @@ import (
 )
 
 func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	// 1. Получаем ID токен из заголовка Authorization или из тела запроса
-	// Проще и стандартнее использовать заголовок Authorization: Bearer <token>
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	// Ожидаем формат "Bearer <token>"
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idToken := authHeader[len(bearerPrefix):]
-	if idToken == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// 2. Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idToken)
+	// Аутентификация через общий helper: использует данные из контекста
+	// (токен уже проверен middleware) или проверяет Bearer-токен сам.
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (GetSolutions): %s", uid)
 
 	// 3. Получаем клиента Firestore
@@ -61,7 +39,8 @@ func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprou
 
 	// 4. Получаем ссылку на подколлекцию 'solutions'
 	solutionsCollection := client.Collection("users").Doc(uid).Collection("solutions").
-		OrderBy("create_date", firestore.Desc)
+		OrderBy("create_date", firestore.Desc).
+		Limit(maxSolutionsPerUser)
 
 	// 5. Получаем все документы из подколлекции
 	iter := solutionsCollection.Documents(r.Context())
@@ -98,39 +77,17 @@ func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprou
 }
 
 func (h *handler) GetSolutionByID(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
-	// 1. Получаем ID токен из заголовка Authorization
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idToken := authHeader[len(bearerPrefix):]
-	if idToken == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// 2. Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idToken)
+	// 1. Аутентификация
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (GetSolutionByID): %s", uid)
 
-	// 3. Получаем ID решения из параметров URL
+	// 2. Получаем ID решения из параметров URL
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
 		return
 	}
@@ -178,37 +135,16 @@ func (h *handler) GetSolutionByID(w http.ResponseWriter, r *http.Request, ps htt
 }
 func (h *handler) CreateSolution(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// --- 1. Аутентификация и авторизация ---
-	// Получаем ID токен из заголовка Authorization
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idTokenStr := authHeader[len(bearerPrefix):]
-	if idTokenStr == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (CreateSolution): %s", uid)
 
 	// --- 2. Чтение и парсинг тела запроса ---
+	// Ограничиваем тело запроса (ожидается маленький JSON {"name": "..."})
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10) // 8 KiB
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		h.logger.Errorf("Failed to read request body: %v", err)
@@ -226,8 +162,13 @@ func (h *handler) CreateSolution(w http.ResponseWriter, r *http.Request, _ httpr
 		return
 	}
 
+	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		http.Error(w, "Solution name is required", http.StatusBadRequest)
+		return
+	}
+	if utf8.RuneCountInString(req.Name) > maxSolutionNameLen {
+		http.Error(w, "Solution name is too long", http.StatusBadRequest)
 		return
 	}
 

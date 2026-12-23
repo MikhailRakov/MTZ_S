@@ -6,6 +6,7 @@ import { showHint } from '../../utils/onboardingHints.js';
 import { getCurrentSolutionID } from '../../utils/currentSolution.js';
 import { getCurrentToken } from '../../utils/currentToken.js';
 import { t, onChange } from '../../i18n/i18n.js';
+import { escapeHtml } from '../../utils/html.js';
 
 /**
  * Трансформация вывода calResponseCurves() в формат drawCalCurves().
@@ -643,8 +644,8 @@ export function initPhoenixImport(profilesApi = null) {
         ];
         stationInfo.innerHTML = rows.map(([k, v]) =>
             `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--color-border-light);">
-                <span style="color:var(--color-text-secondary);font-size:var(--text-sm);">${k}</span>
-                <span style="font-weight:500;font-size:var(--text-sm);">${v}</span>
+                <span style="color:var(--color-text-secondary);font-size:var(--text-sm);">${escapeHtml(k)}</span>
+                <span style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(v)}</span>
             </div>`
         ).join('');
     }
@@ -687,7 +688,7 @@ export function initPhoenixImport(profilesApi = null) {
     function populateStationSelect() {
         if (!stationSelect) return;
         stationSelect.innerHTML = stations.map((s, i) =>
-            `<option value="${i}">${s.stationId}</option>`).join('');
+            `<option value="${i}">${escapeHtml(s.stationId)}</option>`).join('');
         const row = stationSelect.closest('.phoenix-station-row');
         if (row) row.style.display = stations.length > 1 ? '' : 'none';
     }
@@ -698,7 +699,7 @@ export function initPhoenixImport(profilesApi = null) {
     function populateCurveSelect() {
         if (!curveSelect) return;
         curveSelect.innerHTML = buildCurveOptions(calCurvesList).map(o =>
-            `<option value="${o.value}">${o.label}</option>`).join('');
+            `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
         curveSelect.value = String(selectedCurveIdx);
         const row = curveSelect.closest('.phoenix-curve-row');
         if (row) row.style.display = calCurvesList.length > 0 ? '' : 'none';
@@ -840,7 +841,7 @@ export function initPhoenixImport(profilesApi = null) {
 
                 // Подпись: имя файла + тип кривой (в одном файле несколько кривых).
                 const curveLabel = curve.label ? ` ${curve.label}` : '';
-                legendParts.push(`<span style="color:${color};">■</span> ${entry.name}${curveLabel}`);
+                legendParts.push(`<span style="color:${color};">■</span> ${escapeHtml(entry.name)}${escapeHtml(curveLabel)}`);
             }
         }
         ctx.globalAlpha = 1;

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"time"
 
@@ -149,7 +150,17 @@ func main() {
 
 	///icon
 
-	router.ServeFiles("/front/*filepath", http.Dir("front"))
+	// /front/* — только безопасная статика: отдаём с правильными MIME/кэшем,
+	// но блокируем отладочные страницы (mesh.html, test-*.html и т.п.), наборы
+	// тестов js/tests и всё, что не входит в белый список расширений.
+	frontFS := setContentType(http.StripPrefix("/front/", http.FileServer(http.Dir("front"))))
+	router.Handler(http.MethodGet, "/front/*filepath", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isFrontPathBlocked(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		frontFS.ServeHTTP(w, r)
+	}))
 
 	// Чтобы иконка в корне тоже работала (если href="a_ficon.gif")
 	router.GET("/a_ficon.gif", func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
@@ -169,18 +180,107 @@ func main() {
 		logger.Errorf("RabbitMQ is not available at startup: %v — will reconnect on demand", err)
 	}
 
-	// Создаем rate limiter
-	// 20 запросов в минуту на пользователя
-	rateLimiter := middleware.NewRateLimiter(20, time.Minute)
-	defer rateLimiter.Stop()
-	logger.Info("Rate limiter initialized: 20 requests per minute per user")
+	// Rate limiting. Раньше лимитер создавался, но не был подключён ни к
+	// одному маршруту. Теперь:
+	//  - apiLimiter: 120 запросов/мин на пользователя (UID из проверенного
+	//    Firebase-токена), а для неаутентифицированных запросов — на IP;
+	//  - strictLimiter: 30 запросов/мин на IP для криптопроверки токена
+	//    (/auth/firebase/verify) и статистики очереди (/api/system/stats).
+	apiLimiter := middleware.NewRateLimiter(120, time.Minute)
+	strictLimiter := middleware.NewRateLimiter(30, time.Minute)
+	defer apiLimiter.Stop()
+	defer strictLimiter.Stop()
+	logger.Info("Rate limiters initialized: 120 req/min per user (API), 30 req/min per IP (strict endpoints)")
+
+	if !user.EmailAllowlistConfigured() {
+		logger.Warn("ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS не заданы — доступ разрешён любому Google-аккаунту (открытая регистрация)")
+	} else {
+		logger.Info("Email allowlist enabled for authentication")
+	}
 
 	logger.Info("register user handler")
 	handler := user.NewHandler(logger, firebaseApp, authClient, rabbitMgr, s3Client)
 	handler.Register(router)
 
 	defer rabbitMgr.Close() // Закрываем соединение при завершении
-	logger.Info("Starting server...")
-	start(router, cfg)
 
+	// Собираем цепочку middleware: security headers → лимиты → email
+	// allowlist → маршрутизатор.
+	isAPI := func(r *http.Request) bool {
+		p := r.URL.Path
+		return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/auth/")
+	}
+	isStrict := func(r *http.Request) bool {
+		switch r.URL.Path {
+		case "/auth/firebase/verify", "/api/system/stats":
+			return true
+		}
+		return false
+	}
+	userKey := func(r *http.Request) string {
+		uid, _, ok := verifyBearer(r)
+		if !ok {
+			return ""
+		}
+		return "uid:" + uid
+	}
+
+	var chain http.Handler = router
+	chain = middleware.PathRateLimit(strictLimiter, isStrict, nil)(chain)
+	chain = middleware.PathRateLimit(apiLimiter, isAPI, userKey)(chain)
+	chain = authContextMiddleware(chain)
+	chain = middleware.SecurityHeaders(chain)
+
+	logger.Info("Starting server...")
+	start(chain, cfg)
+
+}
+
+// verifyBearer проверяет Firebase ID token из заголовка Authorization.
+func verifyBearer(r *http.Request) (uid, email string, ok bool) {
+	if uid, email, ok := user.AuthInfoFromContext(r.Context()); ok {
+		return uid, email, true
+	}
+	authHeader := r.Header.Get("Authorization")
+	const bearerPrefix = "Bearer "
+	if !strings.HasPrefix(authHeader, bearerPrefix) {
+		return "", "", false
+	}
+	idToken := strings.TrimSpace(authHeader[len(bearerPrefix):])
+	if idToken == "" || authClient == nil {
+		return "", "", false
+	}
+	token, err := authClient.VerifyIDToken(r.Context(), idToken)
+	if err != nil {
+		return "", "", false
+	}
+	if e, eok := token.Claims["email"].(string); eok {
+		email = e
+	}
+	return token.UID, email, true
+}
+
+// isEmailAllowed проверяет email по allowlist из окружения (см.
+// internal/user/allowlist.go). Если списки не заданы — ограничения нет.
+func isEmailAllowed(email string) bool { return user.IsEmailAllowed(email) }
+
+// authContextMiddleware однократно проверяет Firebase-токен для
+// пользовательского API, кладёт UID/email в контекст запроса (их используют
+// лимитер и обработчики) и не пускает аккаунты не из allowlist
+// (закрывает открытую регистрацию при заданных ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS).
+func authContextMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/users/self") {
+			if uid, email, ok := verifyBearer(r); ok {
+				if user.EmailAllowlistConfigured() && !isEmailAllowed(email) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
+					return
+				}
+				r = r.WithContext(user.WithAuthInfo(r.Context(), uid, email))
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

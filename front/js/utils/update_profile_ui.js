@@ -1,19 +1,32 @@
 import { getInitials } from './get_initials.js';
+import { safeHttpsUrl } from './html.js';
 
 export function updateProfileUI(user,userAvatarSmall,userAvatarLarge,profileName,profileEmail,profileDropdown) {
     if (user) {
         let currentUser = user;
         const initials = getInitials(user.displayName);
-        const photoURL = user.photoURL;
+        // Только https-URL: photoURL приходит из внешнего профиля (Firebase),
+        // подставлять произвольную строку в src через innerHTML нельзя.
+        const photoURL = safeHttpsUrl(user.photoURL);
         // Обновляем маленький аватар в header
         if (photoURL) {
-            userAvatarSmall.innerHTML = `<img src="${photoURL}" alt="Avatar">`;
+            userAvatarSmall.textContent = '';
+            const img = document.createElement('img');
+            img.src = photoURL;
+            img.alt = 'Avatar';
+            img.referrerPolicy = 'no-referrer';
+            userAvatarSmall.appendChild(img);
         } else {
             userAvatarSmall.textContent = initials;
         }
         // Обновляем большой аватар в dropdown
         if (photoURL) {
-            userAvatarLarge.innerHTML = `<img src="${photoURL}" alt="Avatar">`;
+            userAvatarLarge.textContent = '';
+            const img = document.createElement('img');
+            img.src = photoURL;
+            img.alt = 'Avatar';
+            img.referrerPolicy = 'no-referrer';
+            userAvatarLarge.appendChild(img);
         } else {
             userAvatarLarge.textContent = initials;
         }

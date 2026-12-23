@@ -11,6 +11,7 @@
 // одноимённые файлы разных запусков не перетирают друг друга.
 import { showVtrViewer } from './vtrViewer.js';
 import { getLocale } from '../i18n/i18n.js';
+import { escapeHtml } from './html.js';
 
 const DB_NAME = 'mtz_solutions';
 const DB_STORE = 'vtr_files';
@@ -330,15 +331,17 @@ function renderVtrItems(list, items) {
     items.forEach(item => {
         const sizeStr = item.size != null ? `${(item.size / (1024 * 1024)).toFixed(2)} MB • ` : '';
         const cachedStr = item.cached ? ' • сохранён в браузере' : '';
+        const safeName = escapeHtml(item.name);
+        const safeKey = escapeHtml(item.key || '');
         const el = document.createElement('div');
         el.className = 'file-card';
         el.innerHTML = `
             <div class="file-info">
-                <strong>${item.name}</strong><br>
+                <strong>${safeName}</strong><br>
                 <small>${sizeStr}3D модель${cachedStr}</small>
             </div>
             <div class="file-actions">
-                <button class="btn-view" data-vtr-name="${item.name}" data-vtr-key="${item.key || ''}">Просмотр 3D</button>
+                <button class="btn-view" data-vtr-name="${safeName}" data-vtr-key="${safeKey}">Просмотр 3D</button>
             </div>
         `;
         frag.appendChild(el);

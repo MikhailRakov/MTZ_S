@@ -1,0 +1,13 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Весь доступ к Firestore идёт только с Go-сервера через Firebase Admin
+    // SDK (он обходит правила). Клиентский браузерный SDK ходит в Firestore
+    // только для аутентификации и читать/писать данные напрямую не должен,
+    // поэтому закрываем всё. Это защищает от чтения чужих решений при
+    // утёкшем/неограниченном Web API key.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

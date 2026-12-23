@@ -1,6 +1,7 @@
 package main
 
 import (
+	"3dmtzinversionservice/internal/user"
 	"3dmtzinversionservice/pkg/logging"
 	"encoding/json"
 	"net/http"
@@ -60,6 +61,8 @@ func handleFirebaseTokenVerification(w http.ResponseWriter, r *http.Request, _ h
 		IDToken string `json:"idToken"`
 	}
 
+	// Ограничиваем тело запроса: в нём только {"idToken": "..."}.
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10) // 64 KiB
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		logger.Errorf("Failed to decode request body: %v", err)
 		http.Error(w, "Bad request", http.StatusBadRequest)
@@ -71,11 +74,21 @@ func handleFirebaseTokenVerification(w http.ResponseWriter, r *http.Request, _ h
 		return
 	}
 
-	// Верификация токена через Firebase Admin SDK
-	token, err := authClient.VerifyIDToken(ctx, req.IDToken)
+	// Верификация токена через Firebase Admin SDK (контекст запроса, чтобы
+	// клиент мог отменить проверку и она не жила дольше запроса).
+	token, err := authClient.VerifyIDToken(r.Context(), req.IDToken)
 	if err != nil {
 		logger.Errorf("Failed to verify ID token: %v", err)
 		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		return
+	}
+
+	// Тот же email allowlist, что и в API: иначе аккаунт вне списка получал
+	// бы "success" и данные своих claims от этого эндпоинта.
+	if !user.EmailClaimsAllowed(token.Claims) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
 		return
 	}
 

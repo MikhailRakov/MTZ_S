@@ -48,9 +48,14 @@ func start(handler http.Handler, cfg *config_s.Config) {
 	}
 
 	server := &http.Server{
-		Handler:      handler,
-		WriteTimeout: 15 * time.Second,
-		ReadTimeout:  15 * time.Second,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		// ReadTimeout/WriteTimeout покрывают тела запросов и большие
+		// загрузки/выгрузки (до 1 ГБ), но защищают от медленных клиентов.
+		ReadTimeout:    10 * time.Minute,
+		WriteTimeout:   10 * time.Minute,
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 1 << 20, // 1 MiB
 	}
 
 	logger.Fatalln(server.Serve(listener))

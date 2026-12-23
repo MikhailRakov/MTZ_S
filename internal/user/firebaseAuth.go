@@ -13,6 +13,7 @@ import (
 
 func (h *handler) GetOrCreateUser(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// 1. Получаем ID токен из тела запроса
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10) // 16 KiB
 	var req struct {
 		IDToken string `json:"idToken"`
 	}
@@ -45,6 +46,15 @@ func (h *handler) GetOrCreateUser(w http.ResponseWriter, r *http.Request, _ http
 	}
 	if pu, ok := token.Claims["picture"].(string); ok {
 		photoURL = pu
+	}
+
+	// Email allowlist: токен здесь передаётся в теле запроса (idToken), а не в
+	// Authorization, поэтому middleware его не видит — проверяем сами.
+	if EmailAllowlistConfigured() && !IsEmailAllowed(email) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
+		return
 	}
 
 	h.logger.Infof("Verified user token for UID: %s", uid)

@@ -1,5 +1,6 @@
 import { loadAndDisplaySolutionDetails } from "./load_and_display_solution_details.js";
 import { apiCall, apiCallWithTimeout } from './api.js';
+import { escapeHtml } from './html.js';
 
 const PAGE_SIZE = 5; // Загружаем по 5 решений за раз
 
@@ -91,14 +92,17 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                 const status = solution.status?.status || 'unknown';
                 const statusMessage = solution.status?.message || '';
                 const statusClass = getStatusClass(status);
+                const safeId = escapeHtml(solutionID);
+                const safeName = escapeHtml(solutionName);
+                const safeMessage = escapeHtml(statusMessage);
 
                 const item = document.createElement('div');
                 item.className = 'solution-item';
                 item.dataset.solutionId = solutionID;
                 item.innerHTML = `
-                    <button class="solution-btn ${statusClass}" data-solution-id="${solutionID}">
-                        <span class="solution-name">${solutionName}</span>
-                        <span class="solution-status ${statusClass}" title="${statusMessage}">
+                    <button class="solution-btn ${statusClass}" data-solution-id="${safeId}">
+                        <span class="solution-name">${safeName}</span>
+                        <span class="solution-status ${statusClass}" title="${safeMessage}">
                             ${formatStatus(status)}
                         </span>
                     </button>
