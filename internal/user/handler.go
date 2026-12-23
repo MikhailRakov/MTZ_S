@@ -273,6 +273,10 @@ func (h *handler) UploadSolutionFile1(w http.ResponseWriter, r *http.Request, ps
 		http.Error(w, "File too large or invalid form", http.StatusBadRequest)
 		return
 	}
+	if r.MultipartForm != nil {
+		// Удаляем временные файлы больших multipart-частей после обработки
+		defer r.MultipartForm.RemoveAll()
+	}
 
 	// 4. Получаем файл из формы
 	file, fileHeader, err := r.FormFile("file") // Ключ "file" из FormData
@@ -311,41 +315,28 @@ func (h *handler) UploadSolutionFile1(w http.ResponseWriter, r *http.Request, ps
 	}
 }
 func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
-	// 1. Получаем ID токена из заголовка Authorization
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idTokenStr := authHeader[len(bearerPrefix):]
-	if idTokenStr == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// 2. Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	// 1. Аутентификация через общий helper (контекст middleware или Bearer)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	solutionID := ps.ByName("solutionID")
-	h.logger.Infof("Verified user token for UID (UploadFile): %s, SolutionID: %s", uid, solutionID)
-
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
 		return
 	}
+	h.logger.Infof("Verified user token for UID (UploadFile): %s, SolutionID: %s", uid, solutionID)
+
+	// Ограничиваем число одновременных загрузок (общий с raw-upload слот).
+	release, ok := h.acquireUploadSlot()
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"server is busy","message":"too many concurrent uploads, please try again later"}`))
+		return
+	}
+	defer release()
 
 	// 3. Removed concurrent task limit - users can now run multiple tasks simultaneously
 	// Note: Previously limited to 1 active task per user
@@ -359,6 +350,10 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 		http.Error(w, "File too large or invalid form", http.StatusBadRequest)
 		return
 	}
+	if r.MultipartForm != nil {
+		// Удаляем временные файлы больших multipart-частей после обработки
+		defer r.MultipartForm.RemoveAll()
+	}
 
 	// 4. Получаем файл из формы
 	file, fileHeader, err := r.FormFile("file") // Ключ "file" из FormData
@@ -369,8 +364,9 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	}
 	defer file.Close() // ВАЖНО: Закрываем файл после использования
 
-	// 5. Проверяем имя файла и расширение
-	filename := fileHeader.Filename
+	// 5. Проверяем имя файла и расширение. Имя санитайзим: оно попадает в
+	// S3-ключ и в сообщение очереди (consumer валидирует его формат).
+	filename := sanitizeUploadFilename(fileHeader.Filename)
 	if filename == "" {
 		http.Error(w, "Filename is missing", http.StatusBadRequest)
 		return
@@ -500,23 +496,11 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 // GetDownloadURL генерирует presigned URL для скачивания файла из S3
 func (h *handler) GetDownloadURL(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	// 1. Аутентификация
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, `{"error":"authorization header is required"}`, http.StatusUnauthorized)
-		return
-	}
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, `{"error":"invalid authorization header format"}`, http.StatusUnauthorized)
-		return
-	}
-	idTokenStr := authHeader[len(bearerPrefix):]
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		http.Error(w, `{"error":"invalid id token"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
 
 	// 2. Получаем ключ файла из query-параметра
 	s3Key := r.URL.Query().Get("key")
@@ -557,40 +541,17 @@ func (h *handler) GetDownloadURL(w http.ResponseWriter, r *http.Request, ps http
 
 func (h *handler) GetSolutionFiles(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
-	h.logger.Info("1")
 
-	// 🔐 1. ИЗВЛЕЧЕНИЕ ТОКЕНА (этого не хватало!)
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, `{"error":"authorization header is required"}`, http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, `{"error":"invalid authorization header format"}`, http.StatusUnauthorized)
-		return
-	}
-
-	idTokenStr := authHeader[len(bearerPrefix):]
-	if idTokenStr == "" {
-		http.Error(w, `{"error":"id token is required"}`, http.StatusUnauthorized)
-		return
-	}
-	h.logger.Info("2")
-	// 2. Проверка токена
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	// 1. Аутентификация
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token in GetSolutionFiles: %v", err)
-		http.Error(w, `{"error":"invalid id token"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
-	h.logger.Info("3")
 	// 3. Формируем префикс для поиска результатов
 	prefix := fmt.Sprintf("users/%s/solutions/%s/results/", uid, solutionID)
 	bucketName := os.Getenv("AWS_S3_BUCKET_NAME")
@@ -640,7 +601,7 @@ func (h *handler) GetSolutionFile(w http.ResponseWriter, r *http.Request, ps htt
 	solutionID := ps.ByName("solutionID")
 	fileKey := ps.ByName("fileKey")
 
-	if solutionID == "" || fileKey == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) || fileKey == "" {
 		http.Error(w, `{"error":"solution_id and file_key are required"}`, http.StatusBadRequest)
 		return
 	}
@@ -657,27 +618,12 @@ func (h *handler) GetSolutionFile(w http.ResponseWriter, r *http.Request, ps htt
 		return
 	}
 
-	// Extract and verify token
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, `{"error":"authorization header is required"}`, http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, `{"error":"invalid authorization header format"}`, http.StatusUnauthorized)
-		return
-	}
-
-	idTokenStr := authHeader[len(bearerPrefix):]
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	// Аутентификация
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, `{"error":"invalid id token"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
 
 	// Verify that the file belongs to this user and solution
 	expectedPrefix := fmt.Sprintf("users/%s/solutions/%s/", uid, solutionID)
@@ -750,23 +696,11 @@ func (h *handler) GetSolutionFile(w http.ResponseWriter, r *http.Request, ps htt
 
 func (h *handler) GetPresignedURL(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	// 1. Аутентификация
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, `{"error":"authorization header is required"}`, http.StatusUnauthorized)
-		return
-	}
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, `{"error":"invalid authorization header format"}`, http.StatusUnauthorized)
-		return
-	}
-	idTokenStr := authHeader[len(bearerPrefix):]
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		http.Error(w, `{"error":"invalid id token"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
 
 	// 2. Получаем S3-ключ из query-параметра (не из path!)
 	s3Key := r.URL.Query().Get("key")
@@ -809,27 +743,15 @@ func (h *handler) GetPresignedURL(w http.ResponseWriter, r *http.Request, ps htt
 // GetSolutionStatus fetches the status.json file from S3 for a solution
 func (h *handler) GetSolutionStatus(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	// 1. Аутентификация
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, `{"error":"authorization header is required"}`, http.StatusUnauthorized)
-		return
-	}
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, `{"error":"invalid authorization header format"}`, http.StatusUnauthorized)
-		return
-	}
-	idTokenStr := authHeader[len(bearerPrefix):]
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		http.Error(w, `{"error":"invalid id token"}`, http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
 
 	// 2. Получаем solutionID из параметров URL
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
@@ -1051,28 +973,11 @@ func (h *handler) Register(router *httprouter.Router) {
 // опционально — JSON-метаданные станции. Архив и метаданные загружаются в S3 под
 // префиксом raw/, задача ставится в очередь phoenix_conversion_tasks.
 func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-	idTokenStr := authHeader[len(bearerPrefix):]
-	if idTokenStr == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token for raw-upload: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-	uid := token.UID
 	solutionID := ps.ByName("solutionID")
 	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
@@ -1097,6 +1002,10 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 		h.logger.Errorf("Failed to parse multipart form for raw-upload: %v", err)
 		http.Error(w, "File too large or invalid form", http.StatusBadRequest)
 		return
+	}
+	if r.MultipartForm != nil {
+		// Удаляем временные файлы больших multipart-частей после обработки
+		defer r.MultipartForm.RemoveAll()
 	}
 
 	file, fileHeader, err := r.FormFile("file")

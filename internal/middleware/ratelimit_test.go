@@ -74,6 +74,51 @@ func TestRateLimiterMiddlewareHTTPHeadersAndFallbackToIP(t *testing.T) {
 	}
 }
 
+func TestClientIPDirectClientIgnoresForwardedHeaders(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "")
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "203.0.113.7:12345"
+	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	req.Header.Set("X-Real-IP", "5.6.7.8")
+	if got := ClientIP(req); got != "203.0.113.7" {
+		t.Fatalf("ClientIP = %q, want direct address 203.0.113.7", got)
+	}
+}
+
+func TestClientIPBehindTrustedProxy(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "")
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	// Запрос пришёл от docker-шлюза (reverse-proxy на хосте).
+	req.RemoteAddr = "172.18.0.1:54321"
+	// Клиент подделал свой XFF слева; прокси дописал реальный IP справа.
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.23")
+	if got := ClientIP(req); got != "198.51.100.23" {
+		t.Fatalf("ClientIP = %q, want rightmost proxy-appended 198.51.100.23", got)
+	}
+
+	req.Header.Set("X-Real-IP", "198.51.100.24")
+	if got := ClientIP(req); got != "198.51.100.24" {
+		t.Fatalf("ClientIP = %q, want X-Real-IP 198.51.100.24", got)
+	}
+
+	// Невалидный X-Real-IP не принимается — падаем на XFF/RemoteAddr.
+	req.Header.Set("X-Real-IP", "not-an-ip")
+	req.Header.Del("X-Forwarded-For")
+	if got := ClientIP(req); got != "172.18.0.1" {
+		t.Fatalf("ClientIP = %q, want proxy address 172.18.0.1", got)
+	}
+}
+
+func TestClientIPTrustedProxiesEnv(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "none")
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "10.0.0.5:1234"
+	req.Header.Set("X-Forwarded-For", "198.51.100.23")
+	if got := ClientIP(req); got != "10.0.0.5" {
+		t.Fatalf("ClientIP = %q, want 10.0.0.5 when proxy trust disabled", got)
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

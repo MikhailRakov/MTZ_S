@@ -4,7 +4,9 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,18 +156,101 @@ func (rl *RateLimiter) Stop() {
 	})
 }
 
-// ClientIP возвращает адрес клиента из RemoteAddr. X-Forwarded-For намеренно
-// не используется: этот заголовок подделывается клиентом, если сервис не
-// стоит за доверенным прокси, который его перезаписывает.
+// defaultTrustedProxyCIDRs — диапазоны, из которых на сервер попадают запросы
+// от локального reverse-proxy (nginx на хосте) при публикации порта только
+// на loopback и от docker-шлюза (172.16.0.0/12). Только для этих адресов
+// доверяем X-Real-IP / X-Forwarded-For: прямой клиент подделать заголовок не
+// может, а прокси проставляет реальный IP клиента.
+var defaultTrustedProxyCIDRs = []string{
+	"127.0.0.0/8",
+	"::1/128",
+	"10.0.0.0/8",
+	"172.16.0.0/12",
+	"192.168.0.0/16",
+}
+
+// trustedProxyNets читает TRUSTED_PROXIES (список IP/CIDR через запятую;
+// "none" отключает доверие к прокси). Если переменная не задана,
+// используются defaultTrustedProxyCIDRs.
+func trustedProxyNets() []*net.IPNet {
+	raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+	list := defaultTrustedProxyCIDRs
+	if raw != "" {
+		if strings.EqualFold(raw, "none") {
+			return nil
+		}
+		list = nil
+		for _, part := range strings.Split(raw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				list = append(list, p)
+			}
+		}
+	}
+	nets := make([]*net.IPNet, 0, len(list))
+	for _, item := range list {
+		if !strings.Contains(item, "/") {
+			if ip := net.ParseIP(item); ip != nil {
+				if ip.To4() != nil {
+					item += "/32"
+				} else {
+					item += "/128"
+				}
+			}
+		}
+		if _, cidr, err := net.ParseCIDR(item); err == nil {
+			nets = append(nets, cidr)
+		}
+	}
+	return nets
+}
+
+func isTrustedProxy(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	for _, n := range trustedProxyNets() {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIP возвращает IP клиента для rate limiting. Для запросов от
+// доверенного reverse-proxy (см. trustedProxyNets) берётся X-Real-IP или
+// крайний правый валидный адрес из X-Forwarded-For — прокси дописывает его
+// сам, поэтому подменить его клиенту нельзя. Для остальных соединений
+// заголовки игнорируются (клиент может прислать что угодно).
 func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
+	if err != nil {
+		host = r.RemoteAddr
 	}
-	if r.RemoteAddr != "" {
-		return r.RemoteAddr
+	ip := net.ParseIP(host)
+	if ip == nil {
+		if host != "" {
+			return host
+		}
+		return "unknown"
 	}
-	return "unknown"
+	if isTrustedProxy(ip) {
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+			if p := net.ParseIP(v); p != nil {
+				return p.String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			// Идём справа налево: адрес, дописанный нашим прокси, — крайний
+			// справа; левые элементы могли прислать сами клиенты.
+			for i := len(parts) - 1; i >= 0; i-- {
+				if p := net.ParseIP(strings.TrimSpace(parts[i])); p != nil {
+					return p.String()
+				}
+			}
+		}
+	}
+	return ip.String()
 }
 
 func (rl *RateLimiter) keyFor(r *http.Request, getUserID func(*http.Request) string) string {

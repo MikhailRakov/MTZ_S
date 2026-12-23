@@ -46,6 +46,9 @@ jobs:
     steps:
       - name: Deploy to dev server
         env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIREBASE_KEY_BASE64: ${{ secrets.FIREBASE_KEY_BASE64 }}
+          CONFIG_YML_BASE64: ${{ secrets.CONFIG_YML_BASE64 }}
           RABBITMQ_URL: ${{ secrets.RABBITMQ_URL }}
           AWS_S3_ENDPOINT: ${{ secrets.AWS_S3_ENDPOINT }}
           AWS_S3_REGION: ${{ secrets.AWS_S3_REGION }}
@@ -64,16 +67,16 @@ jobs:
           chmod 750 ~/mtz-server-dev/logs
           chmod 700 ~/mtz-server-dev/secrets
 
-          echo "🔑 Декодирование serviceAccountKey.json..."
-          echo "${{ secrets.FIREBASE_KEY_BASE64 }}" | base64 -d > ~/mtz-server-dev/serviceAccountKey.json
+          echo "Декодирование serviceAccountKey.json..."
+          printf '%s' "$FIREBASE_KEY_BASE64" | base64 -d > ~/mtz-server-dev/serviceAccountKey.json
           chmod 600 ~/mtz-server-dev/serviceAccountKey.json
 
-          echo "📝 Декодирование config.yml..."
-          echo "${{ secrets.CONFIG_YML_BASE64 }}" | base64 -d > ~/mtz-server-dev/config.yml
+          echo "Декодирование config.yml..."
+          printf '%s' "$CONFIG_YML_BASE64" | base64 -d > ~/mtz-server-dev/config.yml
           chmod 600 ~/mtz-server-dev/config.yml
 
-          echo "🔑 Логин в GHCR..."
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "Логин в GHCR..."
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
           echo "📥 Загрузка образа..."
           docker pull ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest

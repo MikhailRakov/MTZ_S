@@ -192,7 +192,7 @@ func main() {
 	defer strictLimiter.Stop()
 	logger.Info("Rate limiters initialized: 120 req/min per user (API), 30 req/min per IP (strict endpoints)")
 
-	if len(allowedEmailDomains()) == 0 && len(allowedEmails()) == 0 {
+	if !user.EmailAllowlistConfigured() {
 		logger.Warn("ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS не заданы — доступ разрешён любому Google-аккаунту (открытая регистрация)")
 	} else {
 		logger.Info("Email allowlist enabled for authentication")
@@ -260,52 +260,9 @@ func verifyBearer(r *http.Request) (uid, email string, ok bool) {
 	return token.UID, email, true
 }
 
-func splitEnvList(name string) []string {
-	raw := os.Getenv(name)
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.ToLower(strings.TrimSpace(p))
-		p = strings.TrimPrefix(p, "@")
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func allowedEmailDomains() []string { return splitEnvList("ALLOWED_EMAIL_DOMAINS") }
-func allowedEmails() []string       { return splitEnvList("ALLOWED_EMAILS") }
-
-// isEmailAllowed проверяет email по allowlist из окружения. Если ни
-// ALLOWED_EMAIL_DOMAINS, ни ALLOWED_EMAILS не заданы — ограничения нет.
-func isEmailAllowed(email string) bool {
-	domains := allowedEmailDomains()
-	emails := allowedEmails()
-	if len(domains) == 0 && len(emails) == 0 {
-		return true
-	}
-	e := strings.ToLower(strings.TrimSpace(email))
-	for _, allowed := range emails {
-		if e == allowed {
-			return true
-		}
-	}
-	at := strings.LastIndex(e, "@")
-	if at < 0 || at == len(e)-1 {
-		return false
-	}
-	domain := e[at+1:]
-	for _, d := range domains {
-		if domain == d {
-			return true
-		}
-	}
-	return false
-}
+// isEmailAllowed проверяет email по allowlist из окружения (см.
+// internal/user/allowlist.go). Если списки не заданы — ограничения нет.
+func isEmailAllowed(email string) bool { return user.IsEmailAllowed(email) }
 
 // authContextMiddleware однократно проверяет Firebase-токен для
 // пользовательского API, кладёт UID/email в контекст запроса (их используют
@@ -315,13 +272,13 @@ func authContextMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/users/self") {
 			if uid, email, ok := verifyBearer(r); ok {
-				r = r.WithContext(user.WithAuthInfo(r.Context(), uid, email))
-				if (len(allowedEmailDomains()) > 0 || len(allowedEmails()) > 0) && !isEmailAllowed(email) {
+				if user.EmailAllowlistConfigured() && !isEmailAllowed(email) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusForbidden)
 					_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
 					return
 				}
+				r = r.WithContext(user.WithAuthInfo(r.Context(), uid, email))
 			}
 		}
 		next.ServeHTTP(w, r)

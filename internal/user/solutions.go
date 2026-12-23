@@ -15,36 +15,13 @@ import (
 )
 
 func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	// 1. Получаем ID токен из заголовка Authorization или из тела запроса
-	// Проще и стандартнее использовать заголовок Authorization: Bearer <token>
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	// Ожидаем формат "Bearer <token>"
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idToken := authHeader[len(bearerPrefix):]
-	if idToken == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// 2. Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idToken)
+	// Аутентификация через общий helper: использует данные из контекста
+	// (токен уже проверен middleware) или проверяет Bearer-токен сам.
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (GetSolutions): %s", uid)
 
 	// 3. Получаем клиента Firestore
@@ -100,39 +77,17 @@ func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprou
 }
 
 func (h *handler) GetSolutionByID(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
-	// 1. Получаем ID токен из заголовка Authorization
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idToken := authHeader[len(bearerPrefix):]
-	if idToken == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// 2. Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idToken)
+	// 1. Аутентификация
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (GetSolutionByID): %s", uid)
 
-	// 3. Получаем ID решения из параметров URL
+	// 2. Получаем ID решения из параметров URL
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
 		return
 	}
@@ -180,34 +135,11 @@ func (h *handler) GetSolutionByID(w http.ResponseWriter, r *http.Request, ps htt
 }
 func (h *handler) CreateSolution(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// --- 1. Аутентификация и авторизация ---
-	// Получаем ID токен из заголовка Authorization
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		http.Error(w, "Authorization header is required", http.StatusUnauthorized)
-		return
-	}
-
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(authHeader, bearerPrefix) {
-		http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
-		return
-	}
-
-	idTokenStr := authHeader[len(bearerPrefix):]
-	if idTokenStr == "" {
-		http.Error(w, "ID Token is required", http.StatusUnauthorized)
-		return
-	}
-
-	// Проверяем токен с помощью Firebase Admin SDK Auth
-	token, err := h.authClient.VerifyIDToken(r.Context(), idTokenStr)
+	uid, err := h.authenticateRequest(r)
 	if err != nil {
-		h.logger.Errorf("Failed to verify ID token: %v", err)
-		http.Error(w, "Invalid ID token", http.StatusUnauthorized)
+		writeAuthError(w, err)
 		return
 	}
-
-	uid := token.UID
 	h.logger.Infof("Verified user token for UID (CreateSolution): %s", uid)
 
 	// --- 2. Чтение и парсинг тела запроса ---

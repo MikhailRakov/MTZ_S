@@ -48,6 +48,15 @@ func (h *handler) GetOrCreateUser(w http.ResponseWriter, r *http.Request, _ http
 		photoURL = pu
 	}
 
+	// Email allowlist: токен здесь передаётся в теле запроса (idToken), а не в
+	// Authorization, поэтому middleware его не видит — проверяем сами.
+	if EmailAllowlistConfigured() && !IsEmailAllowed(email) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
+		return
+	}
+
 	h.logger.Infof("Verified user token for UID: %s", uid)
 
 	// 3. Получаем клиента Firestore
