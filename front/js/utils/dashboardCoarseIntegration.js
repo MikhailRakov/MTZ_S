@@ -13,13 +13,14 @@ import { resetPhoenixUI, initPhoenixImport } from '../import/phoenix/phoenixImpo
 export { initPhoenixImport, disableCalCurvesEditor } from '../import/phoenix/phoenixImport.js';
 
 let simpegApi = null;
+let profilesApi = null;
 
 /**
  * Инициализация всех вкладок импорта на dashboard.
  * Вызывается один раз при загрузке страницы из main.js.
  */
 export function initCoarseGenerator() {
-    const profilesApi = initProfilesImport();
+    profilesApi = initProfilesImport();
     if (!profilesApi) {
         // Не страница dashboard — но Phoenix-вкладку всё равно инициализируем,
         // если её разметка есть (сама initPhoenixImport выйдет, если нет DOM).
@@ -47,4 +48,20 @@ export function resetCoarseGenerator() {
     resetPhoenixUI();
 
     console.log('[COARSE GENERATOR] State reset for new solution');
+}
+
+/**
+ * Загрузить существующий Profiles.dat (например, из результатов другого
+ * решения) во вкладку Profiles.dat и передать его в генератор Coarse.dat.
+ *
+ * @param {File} file - файл Profiles.dat, скачанный из S3
+ * @returns {boolean} true, если вкладка импорта инициализирована и файл передан
+ */
+export function useSolutionProfilesFile(file) {
+    if (!profilesApi || typeof profilesApi.useProfilesFile !== 'function') {
+        return false;
+    }
+
+    profilesApi.useProfilesFile(file);
+    return true;
 }

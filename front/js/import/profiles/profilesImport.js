@@ -12,8 +12,8 @@ export function isProfilesInitialized() {
 
 /**
  * Инициализация обработчиков импорта Profiles.dat и генератора Coarse.
- * @returns {{ attachConvertedFiles: Function, fallbackToProfilesGeneration: Function } | null}
- *   API для SimPEG-модуля или null, если страница без формы загрузки.
+ * @returns {{ attachConvertedFiles: Function, fallbackToProfilesGeneration: Function, useProfilesFile: Function } | null}
+ *   API для модулей импорта или null, если страница без формы загрузки.
  */
 export function initProfilesImport() {
     if (!generatorInstance) {
@@ -442,14 +442,21 @@ export function initProfilesImport() {
     }
 
     /**
-     * Fallback без сетки: показать вкладку Profiles и отдать файл стандартному обработчику.
-     * Вызывается из SimPEG-модуля.
+     * Показать вкладку Profiles и отдать файл стандартному обработчику.
+     * Вызывается из SimPEG-модуля и списка файлов решения.
      * @param {File} profilesFile
      */
     function fallbackToProfilesGeneration(profilesFile) {
         const profilesTab = document.querySelector('.import-tab[data-tab="profiles"]');
         if (profilesTab) {
             profilesTab.click();
+        }
+
+        // Если генератор был свёрнут, раскрываем его: пользователь должен увидеть
+        // загруженный файл и следующие шаги по созданию Coarse.dat.
+        if (generatorContent?.classList.contains('hidden')) {
+            generatorContent.classList.remove('hidden');
+            toggleGeneratorBtn?.classList.remove('rotated');
         }
 
         // Set the converted file to profiles upload
@@ -459,10 +466,18 @@ export function initProfilesImport() {
 
         // Trigger the file handler
         handleProfilesFile(profilesFile);
+
+        // Перемещаем экран к вкладке импорта: кнопка может быть нажата
+        // в блоке результатов, который находится ниже.
+        profilesUploadArea?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
 
     _initialized = true;
-    return { attachConvertedFiles, fallbackToProfilesGeneration };
+    return {
+        attachConvertedFiles,
+        fallbackToProfilesGeneration,
+        useProfilesFile: fallbackToProfilesGeneration
+    };
 }
 
 /** Сброс состояния Profiles/Coarse-генератора при переключении решений */

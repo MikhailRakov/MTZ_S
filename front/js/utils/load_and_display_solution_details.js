@@ -1,7 +1,10 @@
 //load_and_display_solution_details.js
 import { apiCall, apiCallWithTimeout } from './api.js';
 import { setCurrentSolutionID } from './currentSolution.js';
-import { resetCoarseGenerator } from './dashboardCoarseIntegration.js';
+import {
+    resetCoarseGenerator,
+    useSolutionProfilesFile
+} from './dashboardCoarseIntegration.js';
 import { ResultViewer } from './resultViewer.js';
 import { displayReadySolution } from './readySolutionBlock.js';
 import { t, getLocale } from '../i18n/i18n.js';
@@ -203,6 +206,19 @@ function renderFiles(files, container, solutionId, idToken) {
         <button class="btn-download" data-file-key="${file.key}">💾 Скачать</button>
       </div>
     `;
+
+    if (isProfilesDatFile(file.name)) {
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'btn-use-profile';
+      useBtn.textContent = t('📊 Использовать в расчёте');
+      useBtn.title = t('Загрузить Profiles.dat во вкладку Profiles.dat и подготовить его для расчёта');
+      useBtn.addEventListener('click', () => {
+        useSolutionFileInCalculation(solutionId, file.key, idToken, useBtn);
+      });
+      el.querySelector('.file-actions').appendChild(useBtn);
+    }
+
     container.appendChild(el);
   });
 
@@ -222,6 +238,43 @@ function renderFiles(files, container, solutionId, idToken) {
       await downloadFile(solutionId, fileKey, idToken);
     });
   });
+}
+
+export function isProfilesDatFile(filename) {
+  const basename = String(filename || '').split(/[\\/]/).pop();
+  return /^profiles\.dat$/i.test(basename);
+}
+
+async function useSolutionFileInCalculation(solutionId, fileKey, idToken, button) {
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = t('⏳ Загрузка...');
+
+  try {
+    const response = await fetch(`/api/users/self/solutions/${solutionId}/files/${encodeURIComponent(fileKey)}`, {
+      headers: { 'Authorization': `Bearer ${idToken}` }
+    });
+
+    if (!response.ok) throw new Error(t('Не удалось загрузить файл'));
+
+    const blob = await response.blob();
+    const profilesFile = new File([blob], 'Profiles.dat', { type: 'text/plain' });
+
+    if (!useSolutionProfilesFile(profilesFile)) {
+      throw new Error(t('Вкладка Profiles.dat недоступна'));
+    }
+
+    button.textContent = t('✓ Загружен во вкладку');
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = originalText;
+    }, 2000);
+  } catch (error) {
+    console.error('[SOLUTION DETAILS] Не удалось использовать Profiles.dat в расчёте:', error);
+    alert(t('Не удалось использовать Profiles.dat в расчёте: {0}', error.message));
+    button.disabled = false;
+    button.textContent = originalText;
+  }
 }
 
 function isFileViewable(filename) {
