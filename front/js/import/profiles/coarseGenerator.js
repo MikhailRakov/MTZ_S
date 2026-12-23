@@ -22,6 +22,7 @@ export const GRID_DEFAULTS = {
     zMinAverageFraction: 0.1,  // thinnest Z layer >= 10% of the average layer thickness
     maxPaddingRatio: 0.5,      // side padding <= 0.5 * core zone on each side
     maxDepthRatio: 0.75,       // model depth <= 0.75 * max station range
+    maxModelDepth: 50000,      // Moho boundary (~50 km): deeper than this is mantle, MTZ cannot resolve it
     minCells: 6,
     minZCells: 10,
     maxZCells: 100,
@@ -249,7 +250,9 @@ export class CoarseGenerator {
             profilesStats.yCoords, o, ctx, 'Y (восток)', notes);
 
         // Depth is also bounded relative to the survey so that a small profile
-        // with several long-period samples does not turn into a huge box.
+        // with several long-period samples does not turn into a huge box, and
+        // by the physical investigation limit of MTZ: the Moho boundary lies on
+        // average at ~50 km, below it there is mantle which MTZ cannot resolve.
         const horizontalRange = Math.max(
             profilesStats.xRange || 0,
             profilesStats.yRange || 0,
@@ -261,8 +264,14 @@ export class CoarseGenerator {
             skinMin * 2,
             Math.min(ax.target, ay.target)
         );
-        const targetDepth = Math.min(skinTargetDepth, depthLimit);
-        if (skinTargetDepth > targetDepth + 1) {
+        const surveyDepthLimit = Math.min(skinTargetDepth, depthLimit);
+        const targetDepth = Math.min(surveyDepthLimit, o.maxModelDepth);
+        if (o.maxModelDepth < surveyDepthLimit - 1) {
+            notes.push(
+                `Z: глубина ограничена до ${(targetDepth / 1000).toFixed(1)} км — ` +
+                `предельная глубина исследования МТЗ (граница Мохо ~50 км, глубже мантия)`
+            );
+        } else if (skinTargetDepth > targetDepth + 1) {
             notes.push(
                 `Z: глубина ограничена до ${(targetDepth / 1000).toFixed(1)} км ` +
                 `(по скин-слою было бы ${(skinTargetDepth / 1000).toFixed(1)} км)`
