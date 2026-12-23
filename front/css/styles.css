@@ -1828,6 +1828,67 @@ textarea:focus {
         flex: 1 1 100%;
         max-width: none;
     }
+
+    .result-viewer-modal--editing .viewer-3d-wrap {
+        height: clamp(220px, 34vh, 380px);
+        min-height: 220px;
+    }
+
+    /* На узком экране в Coarse-редакторе прокручиваем всё окно целиком:
+       вложенный скролл настроек скрывал диаграмму за панелью редактирования. */
+    .result-viewer-modal--editing .result-viewer-content-large {
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .result-viewer-modal--editing .result-viewer-layout {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+}
+
+/* На широком экране настройки (включая гистограмму alpha(ρ)) —
+   справа от 3D-окна. В Coarse-редакторе это не даёт тулбару и статистике
+   вытолкнуть диаграмму за пределы видимой области. */
+@media (min-width: 901px) {
+    .result-viewer-layout {
+        flex-direction: row;
+        align-items: stretch;
+        overflow: hidden;
+    }
+
+    .result-viewer-layout .viewer-3d-wrap {
+        flex: 1 1 auto;
+        height: auto;
+        min-height: 0;
+    }
+
+    .result-viewer-layout .viewer-settings-panel {
+        flex: 0 0 360px;
+        width: 360px;
+        max-width: 42%;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        overflow-y: auto;
+        border-top: 0;
+        border-left: 1px solid var(--color-border);
+        padding: var(--spacing-md);
+    }
+
+    .result-viewer-layout .viewer-settings-panel .settings-section,
+    .result-viewer-layout .viewer-settings-panel .settings-section:has(.rho-transfer-chart),
+    .result-viewer-layout .viewer-settings-panel .settings-section:has(.range-slider) {
+        flex: 0 0 auto;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+    }
+
+    .result-viewer-layout .viewer-settings-panel .settings-section:has(.settings-toggle),
+    .result-viewer-layout .viewer-settings-panel .settings-section:has(.viewer-reset-btn) {
+        flex: 0 0 auto;
+    }
 }
 
 .settings-label {

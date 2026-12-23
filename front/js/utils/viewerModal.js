@@ -50,7 +50,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
     const title = escapeHtml(options.title || t('Объёмная модель'));
 
     const modal = document.createElement('div');
-    modal.className = 'file-viewer-modal result-viewer-modal-large';
+    modal.className = `file-viewer-modal result-viewer-modal-large${editing ? ' result-viewer-modal--editing' : ''}`;
     modal.innerHTML = `
         <div class="file-viewer-content result-viewer-content-large">
             <div class="file-viewer-header">
