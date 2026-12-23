@@ -11,6 +11,7 @@ package rabbitmq
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +50,23 @@ type Manager struct {
 // NewManager создаёт менеджер. Соединение устанавливается лениво —
 // при первом вызове Channel(), поэтому старт сервера не зависит от брокера.
 func NewManager(url, queueName string, logger *logging.Logger) *Manager {
-	return &Manager{url: url, queues: []string{queueName}, logger: logger}
+	return &Manager{url: normalizeURL(url), queues: []string{queueName}, logger: logger}
+}
+
+// normalizeURL убирает пробелы/переводы строк и внешние кавычки.
+// GitHub Secrets часто заполняют строкой из .env вместе с кавычками
+// (RABBITMQ_URL="amqp://..."). В Docker они попадают в значение буквально,
+// и amqp.Dial получает уже некорректный URL вида "\"amqp://...\"".
+func normalizeURL(raw string) string {
+	v := strings.NewReplacer("\r", "", "\n", "").Replace(raw)
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 {
+		first, last := v[0], v[len(v)-1]
+		if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+			v = strings.TrimSpace(v[1 : len(v)-1])
+		}
+	}
+	return v
 }
 
 // AddQueue добавляет очередь к списку декларируемых при каждом
