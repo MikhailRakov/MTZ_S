@@ -9,6 +9,7 @@ import { showModelViewer } from './viewerModal.js';
 import { parseResultFile } from './resultViewer.js';
 import { displayReadySolution } from './readySolutionBlock.js';
 import { t, getLocale } from '../i18n/i18n.js';
+import { escapeHtml, safeHttpsUrl } from './html.js';
 
 let currentIdToken = null;
 // Контейнер деталей текущего решения — для точечного обновления бейджа статуса
@@ -138,7 +139,7 @@ export async function loadSolutionFiles(solutionId, idToken){
     const container = document.getElementById('files-list');
     const filesSection = document.getElementById('solution-files-container');
     if (container && filesSection) {
-      container.innerHTML = `<p class="text-danger">Файлы ещё не готовы или произошла ошибка: ${err.message}</p>`;
+      container.innerHTML = `<p class="text-danger">Файлы ещё не готовы или произошла ошибка: ${escapeHtml(err.message)}</p>`;
       filesSection.classList.remove('hidden');
     }
   }
@@ -196,14 +197,16 @@ function renderFiles(files, container, solutionId, idToken) {
 
     const el = document.createElement('div');
     el.className = 'file-card';
+    const safeName = escapeHtml(file.name);
+    const safeKey = escapeHtml(file.key);
     el.innerHTML = `
       <div class="file-info">
-        <strong>${file.name}</strong><br>
+        <strong>${safeName}</strong><br>
         <small>${sizeMB} MB • ${date}</small>
       </div>
       <div class="file-actions">
-        ${isViewable ? `<button class="btn-view" data-file-key="${file.key}" data-file-name="${file.name}">Просмотр</button>` : ''}
-        <button class="btn-download" data-file-key="${file.key}">Скачать</button>
+        ${isViewable ? `<button class="btn-view" data-file-key="${safeKey}" data-file-name="${safeName}">Просмотр</button>` : ''}
+        <button class="btn-download" data-file-key="${safeKey}">Скачать</button>
       </div>
     `;
 
@@ -350,14 +353,16 @@ async function downloadFile(solutionId, fileKey, idToken) {
 function showImageModal(imageUrl, fileName) {
   const modal = document.createElement('div');
   modal.className = 'file-viewer-modal';
+  const safeUrl = safeHttpsUrl(imageUrl) || (typeof imageUrl === 'string' && imageUrl.startsWith('blob:') ? imageUrl : '');
+  const safeName = escapeHtml(fileName);
   modal.innerHTML = `
     <div class="file-viewer-content">
       <div class="file-viewer-header">
-        <h3>${fileName}</h3>
+        <h3>${safeName}</h3>
         <button class="file-viewer-close">&times;</button>
       </div>
       <div class="file-viewer-body">
-        <img src="${imageUrl}" alt="${fileName}" style="max-width: 100%; max-height: 80vh;">
+        <img src="${escapeHtml(safeUrl)}" alt="${safeName}" style="max-width: 100%; max-height: 80vh;">
       </div>
     </div>
   `;
@@ -383,7 +388,7 @@ function showTextModal(text, fileName) {
   modal.innerHTML = `
     <div class="file-viewer-content">
       <div class="file-viewer-header">
-        <h3>${fileName}</h3>
+        <h3>${escapeHtml(fileName)}</h3>
         <button class="file-viewer-close">&times;</button>
       </div>
       <div class="file-viewer-body">
@@ -403,12 +408,6 @@ function showTextModal(text, fileName) {
       document.body.removeChild(modal);
     }
   });
-}
-
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
 }
 
 async function show3DResultViewer(fileContent, fileName) {
@@ -505,9 +504,9 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
             <h3>Информация о решении</h3>
             <div class="solution-header">
                 <div class="solution-title">
-                    <h4>${solutionName}</h4>
-                    <span class="solution-status ${statusClass}" title="${statusMessage}">
-                        ${formattedStatus}
+                    <h4>${escapeHtml(solutionName)}</h4>
+                    <span class="solution-status ${statusClass}" title="${escapeHtml(statusMessage)}">
+                        ${escapeHtml(formattedStatus)}
                     </span>
                     <button type="button" id="rerun-solution-btn" class="btn btn-secondary btn-sm"
                         title="Повторно отправить исходные данные на расчёт; прежние версии результатов сохранятся">
@@ -516,7 +515,7 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
                 </div>
             </div>
             <div class="solution-meta">
-                <p><strong>ID:</strong> ${solutionData.id}</p>
+                <p><strong>ID:</strong> ${escapeHtml(solutionData.id)}</p>
                 <p><strong>Дата создания:</strong> ${createdAtString}</p>
             </div>
         `;

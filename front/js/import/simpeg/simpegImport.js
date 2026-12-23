@@ -3,6 +3,7 @@ import { convertSimpegToProfiles, buildSimpegModelData, buildCoarseFromSimpeg } 
 import { showVolumeModal } from '../../utils/volumeModal.js';
 import { showHint } from '../../utils/onboardingHints.js';
 import { t } from '../../i18n/i18n.js';
+import { escapeHtml } from '../../utils/html.js';
 
 /**
  * Инициализация обработчиков импорта SimPEG.
@@ -64,7 +65,7 @@ export function initSimpegImport(profilesApi) {
         simpegUploadArea.innerHTML = `
             <p><strong>Чтение файла...</strong></p>
             <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
-                ${file.name}
+                ${escapeHtml(file.name)}
             </p>
         `;
 
@@ -109,7 +110,7 @@ export function initSimpegImport(profilesApi) {
             const rhoMax = rhoVals.length ? Math.max(...rhoVals) : NaN;
 
             simpegUploadArea.innerHTML = `
-                <p><strong>${file.name}</strong></p>
+                <p><strong>${escapeHtml(file.name)}</strong></p>
                 <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                     Прочитано: ${nFreq} периодов, ${nStations} станций
                 </p>
@@ -150,7 +151,7 @@ export function initSimpegImport(profilesApi) {
             simpegUploadArea.innerHTML = `
                 <p><strong>Ошибка чтения .npz</strong></p>
                 <p style="font-size: 0.85em; color: var(--color-danger); margin-top: 8px;">
-                    ${error.message}
+                    ${escapeHtml(error.message)}
                 </p>
             `;
         }

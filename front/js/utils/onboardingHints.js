@@ -8,6 +8,7 @@
  *   showHint('upload-npz', buttonElement, 'Загрузите .npz файл с результатами SimPEG');
  */
 
+import { escapeHtml } from './html.js';
 const STORAGE_PREFIX = 'mtz_hint_dismissed_';
 const HINT_CLASS = 'mtz-onboarding-hint';
 
@@ -33,7 +34,7 @@ export function showHint(id, target, text, opts = {}) {
     hint.className = `${HINT_CLASS} ${HINT_CLASS}--${position}`;
     hint.dataset.hintId = id;
     hint.innerHTML = `
-        <div class="${HINT_CLASS}__text">${text}</div>
+        <div class="${HINT_CLASS}__text">${escapeHtml(text)}</div>
         <button type="button" class="${HINT_CLASS}__close" aria-label="Закрыть">&times;</button>
         <label class="${HINT_CLASS}__dismiss settings-toggle">
             <input type="checkbox" checked>

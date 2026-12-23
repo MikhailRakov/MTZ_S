@@ -2,6 +2,24 @@ package middleware
 
 import "net/http"
 
+// contentSecurityPolicy ограничивает источники скриптов, стилей, картинок и
+// сетевых запросов. 'unsafe-inline' для script-src/style-src пока необходим:
+// в index.html/login.html/coarse-generator.html есть инлайн-скрипты, а в
+// разметке — инлайн-стили. Внешние источники — только те, что реально
+// используются: Firebase JS SDK (gstatic), three.js (jsdelivr), JSZip и
+// FileSaver (cdnjs). connect-src покрывает Firebase Auth (googleapis/google.com).
+const contentSecurityPolicy = "default-src 'self'; " +
+	"script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://apis.google.com; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: https://*.googleusercontent.com; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://cdn.jsdelivr.net; " +
+	"worker-src 'self' blob:; " +
+	"object-src 'none'; " +
+	"base-uri 'self'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'"
+
 // SecurityHeaders добавляет базовые защитные HTTP-заголовки ко всем ответам:
 // запрет MIME-sniffing, запрет встраивания в iframe, политику Referer и
 // отключение неиспользуемых браузерных API. Заголовки выставляются до
@@ -13,6 +31,8 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 		next.ServeHTTP(w, r)
 	})
 }

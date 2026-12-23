@@ -150,7 +150,17 @@ func main() {
 
 	///icon
 
-	router.ServeFiles("/front/*filepath", http.Dir("front"))
+	// /front/* — только безопасная статика: отдаём с правильными MIME/кэшем,
+	// но блокируем отладочные страницы (mesh.html, test-*.html и т.п.), наборы
+	// тестов js/tests и всё, что не входит в белый список расширений.
+	frontFS := setContentType(http.StripPrefix("/front/", http.FileServer(http.Dir("front"))))
+	router.Handler(http.MethodGet, "/front/*filepath", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isFrontPathBlocked(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		frontFS.ServeHTTP(w, r)
+	}))
 
 	// Чтобы иконка в корне тоже работала (если href="a_ficon.gif")
 	router.GET("/a_ficon.gif", func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
