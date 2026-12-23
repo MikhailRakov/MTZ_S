@@ -1808,6 +1808,11 @@ textarea:focus {
     max-width: none;
 }
 
+.settings-section:has(.rho-transfer-chart) {
+    flex: 1 1 100%;
+    max-width: none;
+}
+
 /* Компактные секции (переключатель, кнопка сброса) не растягиваем */
 .settings-section:has(.settings-toggle),
 .settings-section:has(.viewer-reset-btn) {
@@ -1951,6 +1956,101 @@ textarea:focus {
     color: var(--color-text-secondary);
     font-variant-numeric: tabular-nums;
     margin-top: 2px;
+}
+
+/* === ParaView-подобный фильтр сопротивления (histogram + alpha transfer function) === */
+.rho-transfer-chart {
+    width: 100%;
+    min-height: 190px;
+    background: var(--color-bg-tertiary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+}
+
+.rho-transfer-svg {
+    display: block;
+    width: 100%;
+    height: 190px;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.rho-transfer-plot-bg {
+    fill: var(--color-bg-primary);
+}
+
+.rho-transfer-grid {
+    stroke: var(--color-border);
+    stroke-width: 1;
+    opacity: 0.65;
+    pointer-events: none;
+}
+
+.rho-transfer-axis {
+    stroke: var(--color-border-light);
+    stroke-width: 1;
+    pointer-events: none;
+}
+
+.rho-transfer-axis-label {
+    fill: var(--color-text-tertiary);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.rho-transfer-axis-title {
+    fill: var(--color-text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.rho-hist-bar {
+    fill: var(--color-primary);
+    opacity: 0.38;
+    cursor: ns-resize;
+    transition: opacity 0.12s ease;
+}
+
+.rho-hist-bar:hover {
+    opacity: 0.68;
+}
+
+.rho-transfer-area {
+    fill: rgba(143, 178, 197, 0.13);
+    pointer-events: none;
+}
+
+.rho-transfer-line {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.rho-transfer-point {
+    fill: var(--color-bg-primary);
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+    cursor: ns-resize;
+    outline: none;
+}
+
+.rho-transfer-point:hover,
+.rho-transfer-point:focus-visible {
+    fill: var(--color-primary);
+    stroke: var(--color-text-primary);
+}
+
+.rho-transfer-help {
+    color: var(--color-text-tertiary);
+    font-size: var(--text-xs);
+    line-height: 1.45;
 }
 
 /* Opacity slider — обычный одноползунковый, увеличенный */
@@ -3562,6 +3662,31 @@ select option {
     padding: 5px 8px;
     background: var(--color-bg-secondary);
     border-radius: var(--radius-md);
+}
+
+/* Кнопка создания решения закреплена над прокручиваемым списком
+   и не может быть сжата/вытеснена flex-раскладкой сайдбара. */
+.block-left {
+    flex-shrink: 0;
+}
+
+.block-left .solutions-sidebar-header {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    padding: var(--spacing-md) var(--spacing-md) 0;
+    background: var(--color-bg-primary);
+}
+
+.block-left .solutions-sidebar-header .btn {
+    flex-shrink: 0;
+    width: 100%;
+    margin: 0;
+}
+
+.block-left .solutions-sidebar-header #solutions-list-placeholder {
+    margin: var(--spacing-sm) 0 0;
+    padding: 0;
 }
 
 .mtz-lang-switch__btn {

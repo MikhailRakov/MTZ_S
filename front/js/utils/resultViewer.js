@@ -16,6 +16,9 @@ import { loadThree } from './threeLoader.js';
 import { buildWireframe } from './wireframeBuilder.js';
 import { calculatePositions as sharedCalculatePositions } from './gridUtils.js';
 import { createLegend, updateLegend, removeLegend, formatRho, isLogRhoInRange } from './colorScaleLegend.js';
+import { evaluateTransferAlpha, normalizeTransferFunction } from './rhoTransferFunction.js';
+
+const TRANSFER_ALPHA_EPSILON = 1e-6;
 
 // Парсит текстовый результат AP3DMT в формат модели ResultViewer.
 export function parseResultFile(fileContent) {
@@ -89,6 +92,7 @@ export class ResultViewer {
             opacity: 1.0,            // прозрачность объёма
             colormap: 'jet',         // имя палитры
             wireframe: false,        // показывать ли контур
+            transferFunction: null,  // [{rho, alpha}] — ParaView-подобная кривая alpha(ρ)
         };
 
         // Кэш позиций/размеров/значений — чтобы не пересчитывать при смене настроек
@@ -96,6 +100,10 @@ export class ResultViewer {
         this._cellSizes = null;     // Float32Array [sx,sy,sz, ...]
         this._logRho = null;        // Float32Array — log10(rho) для каждой ячейки
         this._valid = null;         // Uint8Array — 1, если rho>0 и конечно
+        this._instanceAlpha = null; // Float32Array — per-instance alpha для transfer function
+        this._instanceAlphaAttr = null;
+        this._hasPartialAlpha = false;
+        this._visibleCellCount = null;
         this._tmpMatrix = null;     // THREE.Matrix4 (создаётся в _ensureThree)
         this._tmpColor = null;      // THREE.Color (создаётся в _ensureThree)
 
@@ -369,6 +377,39 @@ export class ResultViewer {
 
         this.modelMesh = new this._THREE.InstancedMesh(boxGeom, material, total);
         this.modelMesh.instanceMatrix.setUsage(this._THREE.DynamicDrawUsage);
+
+        // Per-instance alpha: MeshBasicMaterial + instanceColor поддерживает
+        // только RGB. Добавляем instanced-атрибут и встраиваем его в шейдер,
+        // чтобы transfer function задавала реальную прозрачность каждой ячейки.
+        this._instanceAlpha = new Float32Array(total);
+        this._instanceAlpha.fill(1);
+        const alphaAttr = new this._THREE.InstancedBufferAttribute(this._instanceAlpha, 1);
+        alphaAttr.setUsage(this._THREE.DynamicDrawUsage);
+        this.modelMesh.geometry.setAttribute('instanceAlpha', alphaAttr);
+        this._instanceAlphaAttr = alphaAttr;
+
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+                .replace(
+                    '#include <common>',
+                    '#include <common>\nattribute float instanceAlpha;\nvarying float vInstanceAlpha;',
+                )
+                .replace(
+                    '#include <begin_vertex>',
+                    'vInstanceAlpha = instanceAlpha;\n\t#include <begin_vertex>',
+                );
+            shader.fragmentShader = shader.fragmentShader
+                .replace(
+                    '#include <common>',
+                    '#include <common>\nvarying float vInstanceAlpha;',
+                )
+                .replace(
+                    '#include <color_fragment>',
+                    '#include <color_fragment>\n\tdiffuseColor.a *= vInstanceAlpha;',
+                );
+        };
+        material.customProgramCacheKey = () => 'mtz-instance-alpha-v1';
+
         // instanceColor заведётся ленивым setColorAt в _rebuildAllInstances
         this._rebuildAllInstances();
 
@@ -384,11 +425,17 @@ export class ResultViewer {
     // Полный пересчёт матриц и цветов всех ячеек (дорогая операция).
     _rebuildAllInstances() {
         const total = this._cellCenters.length / 3;
+        this._hasPartialAlpha = false;
         for (let i = 0; i < total; i++) {
             this._updateInstance(i);
         }
         this.modelMesh.instanceMatrix.needsUpdate = true;
         if (this.modelMesh.instanceColor) this.modelMesh.instanceColor.needsUpdate = true;
+        if (this._instanceAlphaAttr) this._instanceAlphaAttr.needsUpdate = true;
+        if (this.modelMesh.material) {
+            this.modelMesh.material.depthWrite =
+                this.settings.opacity >= 0.999 && !this._hasPartialAlpha;
+        }
     }
 
     // Пересчёт матрицы и цвета ОДНОЙ ячейки (для точечных правок при редактировании).
@@ -402,20 +449,31 @@ export class ResultViewer {
         const off3 = idx * 3;
         const valid = this._valid[idx];
         const logR = this._logRho[idx];
+        const opacityAlpha = this._alphaForLogRho(logR);
 
         // Layer-фильтр: если активен конкретный Z-слой, остальные скрыты
         const layerHidden = this.layerFilter != null &&
             this._nXY > 0 &&
             ((idx / this._nXY) | 0) !== this.layerFilter;
 
-        if (!valid || layerHidden || !isLogRhoInRange(logR, logMin, logMax)) {
+        if (
+            !valid ||
+            layerHidden ||
+            !isLogRhoInRange(logR, logMin, logMax) ||
+            !(opacityAlpha > TRANSFER_ALPHA_EPSILON)
+        ) {
             // Скрытая ячейка — scale 0
             this._tmpMatrix.makeScale(0, 0, 0);
+            if (this._instanceAlpha) this._instanceAlpha[idx] = 0;
         } else {
             const t = logSpan > 0 ? (logR - logMin) / logSpan : 0.5;
             const [r, g, b] = palette(Math.max(0, Math.min(1, t)));
             this._tmpColor.setRGB(r, g, b);
             this.modelMesh.setColorAt(idx, this._tmpColor);
+            if (this._instanceAlpha) this._instanceAlpha[idx] = opacityAlpha;
+            if (opacityAlpha > TRANSFER_ALPHA_EPSILON && opacityAlpha < 1 - 1e-6) {
+                this._hasPartialAlpha = true;
+            }
 
             this._tmpMatrix.makeScale(
                 this._cellSizes[off3],
@@ -431,6 +489,14 @@ export class ResultViewer {
         this.modelMesh.setMatrixAt(idx, this._tmpMatrix);
         this.modelMesh.instanceMatrix.needsUpdate = true;
         if (this.modelMesh.instanceColor) this.modelMesh.instanceColor.needsUpdate = true;
+        if (this._instanceAlphaAttr) this._instanceAlphaAttr.needsUpdate = true;
+    }
+
+    // alpha(ρ) из ParaView-подобной ломаной (null → все ячейки непрозрачны).
+    _alphaForLogRho(logRho) {
+        const tf = this.settings.transferFunction;
+        if (!tf || tf.length === 0) return 1;
+        return evaluateTransferAlpha(logRho, tf);
     }
 
     // === Публичные методы панели настроек ===
@@ -445,6 +511,22 @@ export class ResultViewer {
         this.settings.maxRho = maxRho;
         this.colorScale.minRho = minRho;
         this.colorScale.maxRho = maxRho;
+        this._rebuildAllInstances();
+        this._updateColorScaleLegend();
+    }
+
+    /**
+     * Задаёт transfer function: опорные точки [{rho, alpha}].
+     * Всё, что ниже/выше кривой, получает свою alpha; alpha = 0 скрывает ячейку.
+     */
+    setTransferFunction(points) {
+        if (!this.modelMesh) return;
+        if (this.colorScale) {
+            if (this.settings.minRho == null) this.settings.minRho = this.colorScale.dataMin;
+            if (this.settings.maxRho == null) this.settings.maxRho = this.colorScale.dataMax;
+        }
+        const normalized = normalizeTransferFunction(points);
+        this.settings.transferFunction = normalized.length > 0 ? normalized : null;
         this._rebuildAllInstances();
         this._updateColorScaleLegend();
     }
@@ -479,6 +561,7 @@ export class ResultViewer {
     resetSettings() {
         this.setColormap('jet');
         this.setRange(this.colorScale.dataMin, this.colorScale.dataMax);
+        this.setTransferFunction(null);
         this.setOpacity(1.0);
         this.setWireframe(false);
     }
@@ -775,7 +858,8 @@ export class ResultViewer {
         const logR = this._logRho[idx];
         const logMin = Math.log10(this.settings.minRho);
         const logMax = Math.log10(this.settings.maxRho);
-        return isLogRhoInRange(logR, logMin, logMax);
+        return isLogRhoInRange(logR, logMin, logMax) &&
+            this._alphaForLogRho(logR) > TRANSFER_ALPHA_EPSILON;
     }
 
     // Все ячейки вертикальной колонки (все Z) для данного плоского индекса
@@ -1055,7 +1139,14 @@ export class ResultViewer {
     }
 
     _updateColorScaleLegend() {
-        updateLegend(this._legendEl, this.colorScale, this._logRho, this._valid);
+        const stats = updateLegend(
+            this._legendEl,
+            this.colorScale,
+            this._logRho,
+            this._valid,
+            (logR) => this._alphaForLogRho(logR),
+        );
+        this._visibleCellCount = stats ? stats.visible : null;
     }
 
     // === Утилиты ===
@@ -1100,6 +1191,8 @@ export class ResultViewer {
         this._cellSizes = null;
         this._logRho = null;
         this._valid = null;
+        this._instanceAlpha = null;
+        this._instanceAlphaAttr = null;
         this._boundsX = null;
         this._boundsY = null;
         this._boundsZ = null;

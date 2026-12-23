@@ -9,6 +9,7 @@
 
 import { ResultViewer } from './resultViewer.js';
 import { formatRho } from './colorScaleLegend.js';
+import { createRhoTransferFunction } from './rhoTransferFunction.js';
 import { t, getLocale } from '../i18n/i18n.js';
 
 let activeViewer = null;
@@ -65,20 +66,14 @@ export async function showModelViewer(modelOrLoader, options = {}) {
                         <label class="settings-label" for="settings-colormap">Цветовая палитра</label>
                         <select class="viewer-select" id="settings-colormap"></select>
                     </div>
-                    <div class="settings-section">
+                    <div class="settings-section settings-section--transfer">
                         <div class="settings-label-row">
-                            <span class="settings-label">Диапазон сопротивления (Ω·м)</span>
-                            <span class="settings-hint" id="settings-range-hint"></span>
+                            <span class="settings-label">Фильтр сопротивления (Ω·м)</span>
+                            <span class="settings-hint" id="settings-transfer-hint">Линия — alpha(ρ)</span>
                         </div>
-                        <div class="range-slider">
-                            <div class="range-track"></div>
-                            <div class="range-fill" id="settings-range-fill"></div>
-                            <input type="range" class="range-input range-min" id="settings-range-min" min="0" max="10000" step="1" value="0" />
-                            <input type="range" class="range-input range-max" id="settings-range-max" min="0" max="10000" step="1" value="10000" />
-                        </div>
-                        <div class="range-bounds">
-                            <span id="settings-range-min-label"></span>
-                            <span id="settings-range-max-label"></span>
+                        <div id="settings-transfer-chart" class="rho-transfer-chart"></div>
+                        <div class="rho-transfer-help">
+                            Столбики — распределение ρ. Тяните линию, точку или столбик вниз до 0, чтобы скрыть это сопротивление; двойной клик по точке удаляет её.
                         </div>
                     </div>
                     <div class="settings-section">
@@ -113,12 +108,8 @@ export async function showModelViewer(modelOrLoader, options = {}) {
     const statsDiv = modal.querySelector('#model-viewer-stats');
     const editHost = modal.querySelector('#model-viewer-edit-host');
     const colormapSelect = modal.querySelector('#settings-colormap');
-    const rangeMinInput = modal.querySelector('#settings-range-min');
-    const rangeMaxInput = modal.querySelector('#settings-range-max');
-    const rangeFill = modal.querySelector('#settings-range-fill');
-    const rangeMinLabel = modal.querySelector('#settings-range-min-label');
-    const rangeMaxLabel = modal.querySelector('#settings-range-max-label');
-    const rangeHint = modal.querySelector('#settings-range-hint');
+    const transferChart = modal.querySelector('#settings-transfer-chart');
+    const transferHint = modal.querySelector('#settings-transfer-hint');
     const opacityInput = modal.querySelector('#settings-opacity');
     const opacityHint = modal.querySelector('#settings-opacity-hint');
     const wireframeInput = modal.querySelector('#settings-wireframe');
@@ -128,7 +119,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         modal,
         viewer: null,
         disposed: false,
-        syncEditorRange: null,
+        transferFilter: null,
     };
     activeViewer = state;
 
@@ -178,72 +169,19 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         }
         setControlsDisabled(false);
 
-        let dataMinRho = viewer.colorScale.dataMin;
-        let dataMaxRho = viewer.colorScale.dataMax;
-
-        const rangeBounds = () => {
-            let lo = dataMinRho;
-            let hi = dataMaxRho;
-            if (!(hi > lo)) {
-                lo = Math.max(lo / 10, Number.MIN_VALUE);
-                hi = Math.max(hi * 10, lo * 10);
-            }
-            return [Math.log10(lo), Math.log10(hi)];
-        };
-
-        const renderTopRange = (vMin, vMax) => {
-            if (!viewer.colorScale) return;
-            const [logLo, logHi] = rangeBounds();
-            const span = (logHi - logLo) || 1;
-
-            const minRho = Math.pow(10, logLo + (vMin / 10000) * span);
-            const maxRho = Math.pow(10, logLo + (vMax / 10000) * span);
-
-            rangeMinInput.value = vMin;
-            rangeMaxInput.value = vMax;
-            rangeFill.style.left = `${vMin / 100}%`;
-            rangeFill.style.width = `${(vMax - vMin) / 100}%`;
-            rangeMinLabel.textContent = formatRho(minRho);
-            rangeMaxLabel.textContent = formatRho(maxRho);
-            rangeHint.textContent = `${formatRho(minRho)} … ${formatRho(maxRho)} Ω·м`;
-            return [minRho, maxRho];
-        };
-
-        const applyRangeFromSlider = () => {
-            if (!viewer.colorScale) return;
-            let vMin = parseInt(rangeMinInput.value, 10);
-            let vMax = parseInt(rangeMaxInput.value, 10);
-            if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-            const [minRho, maxRho] = renderTopRange(vMin, vMax);
-            viewer.setRange(minRho, maxRho);
-            state.syncEditorRange?.();
-        };
-
-        const syncRangeFromViewer = () => {
-            if (!viewer.colorScale) return;
-            dataMinRho = viewer.colorScale.dataMin;
-            dataMaxRho = viewer.colorScale.dataMax;
-
-            const [logLo, logHi] = rangeBounds();
-            const span = (logHi - logLo) || 1;
-            const toSlider = (rho) => {
-                if (!(rho > 0) || !isFinite(rho)) return 0;
-                const pos = ((Math.log10(rho) - logLo) / span) * 10000;
-                return Math.max(0, Math.min(10000, Math.round(pos)));
-            };
-            let vMin = toSlider(viewer.settings.minRho);
-            let vMax = toSlider(viewer.settings.maxRho);
-            if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-            renderTopRange(vMin, vMax);
-        };
+        const transferFilter = createRhoTransferFunction(
+            transferChart,
+            modelData,
+            viewer,
+            { hintEl: transferHint },
+        );
+        state.transferFilter = transferFilter;
 
         const resetSettingsUI = () => {
             colormapSelect.value = viewer.settings.colormap;
             opacityInput.value = Math.round(viewer.settings.opacity * 100);
             opacityHint.textContent = `${opacityInput.value}%`;
             wireframeInput.checked = viewer.settings.wireframe;
-            syncRangeFromViewer();
-            state.syncEditorRange?.();
         };
 
         const updateStats = () => {
@@ -253,8 +191,6 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         colormapSelect.addEventListener('change', () => {
             viewer.setColormap(colormapSelect.value);
         });
-        rangeMinInput.addEventListener('input', applyRangeFromSlider);
-        rangeMaxInput.addEventListener('input', applyRangeFromSlider);
         opacityInput.addEventListener('input', () => {
             const alpha = parseInt(opacityInput.value, 10) / 100;
             viewer.setOpacity(alpha);
@@ -265,21 +201,22 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         });
         resetBtn.addEventListener('click', () => {
             viewer.resetSettings();
+            transferFilter?.reset();
             resetSettingsUI();
         });
 
         updateStats();
-        syncRangeFromViewer();
 
         if (editing) {
             editHost.innerHTML = buildEditingToolbarHtml(modelData, editing.defaultRho > 0 ? editing.defaultRho : 100);
-            state.syncEditorRange = setupEditingPanel(viewer, modal, editing, modelData, {
+            setupEditingPanel(viewer, modal, editing, modelData, {
                 onChanged: () => {
                     updateStats();
-                    syncRangeFromViewer();
-                    state.syncEditorRange?.();
+                    transferFilter?.refresh();
                 },
-                onRangeChanged: syncRangeFromViewer,
+                onResetFilter: () => {
+                    transferFilter?.reset();
+                },
             });
         }
     } catch (error) {
@@ -402,21 +339,9 @@ function buildEditingToolbarHtml(modelData, defaultRho = 100) {
                 <label class="edit-check" title="Линии границ ячеек всей модели"><input type="checkbox" id="volume-edit-grid"> показать сетку</label>
             </div>
             <div class="edit-row">
-                <span class="edit-group-label" title="Показывать только ячейки с ρ в выбранном диапазоне; скрытые ячейки не кликабельны">Фильтр ρ</span>
-                <div class="edit-range-wrap">
-                    <div class="edit-range-labels">
-                        <span id="volume-edit-range-min-label">—</span>
-                        <span class="edit-range-hint" id="volume-edit-range-hint">—</span>
-                        <span id="volume-edit-range-max-label">—</span>
-                    </div>
-                    <div class="range-slider">
-                        <div class="range-track"></div>
-                        <div class="range-fill" id="volume-edit-range-fill"></div>
-                        <input type="range" class="range-input range-min" id="volume-edit-range-min" min="0" max="10000" step="1" value="0" />
-                        <input type="range" class="range-input range-max" id="volume-edit-range-max" min="0" max="10000" step="1" value="10000" />
-                    </div>
-                </div>
-                <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-range-reset" title="Показать ячейки всего диапазона сопротивлений">Весь диапазон</button>
+                <span class="edit-group-label">Фильтр ρ</span>
+                <span class="edit-range-hint">Настраивается кривой alpha(ρ) в панели над моделью</span>
+                <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-range-reset" title="Сбросить фильтр и показать весь диапазон сопротивлений">Показать весь диапазон</button>
             </div>
             <div class="edit-row">
                 <button type="button" class="btn btn-sm" id="volume-edit-apply" disabled>Применить к выделенным</button>
@@ -521,76 +446,10 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
         viewer.setWireframe(e.target.checked);
     });
 
-    const rMinInput = modal.querySelector('#volume-edit-range-min');
-    const rMaxInput = modal.querySelector('#volume-edit-range-max');
-    const rFill = modal.querySelector('#volume-edit-range-fill');
-    const rMinLabel = modal.querySelector('#volume-edit-range-min-label');
-    const rMaxLabel = modal.querySelector('#volume-edit-range-max-label');
-    const rHint = modal.querySelector('#volume-edit-range-hint');
-
-    const rangeBounds = () => {
-        let lo = viewer.colorScale.dataMin;
-        let hi = viewer.colorScale.dataMax;
-        if (!(hi > lo)) { lo = Math.max(lo / 10, Number.MIN_VALUE); hi = Math.max(hi * 10, lo * 10); }
-        return [Math.log10(lo), Math.log10(hi)];
-    };
-
-    const renderRangeUI = (vMin, vMax) => {
-        if (!viewer.colorScale || !rMinInput || !rMaxInput) return;
-        const [logLo, logHi] = rangeBounds();
-        const span = (logHi - logLo) || 1;
-        const minRho = Math.pow(10, logLo + (vMin / 10000) * span);
-        const maxRho = Math.pow(10, logLo + (vMax / 10000) * span);
-        rMinInput.value = vMin;
-        rMaxInput.value = vMax;
-        if (rFill) {
-            rFill.style.left = `${vMin / 100}%`;
-            rFill.style.width = `${(vMax - vMin) / 100}%`;
-        }
-        if (rMinLabel) rMinLabel.textContent = formatRho(minRho);
-        if (rMaxLabel) rMaxLabel.textContent = formatRho(maxRho);
-        if (rHint) rHint.textContent = `${formatRho(minRho)} … ${formatRho(maxRho)} Ω·м`;
-        return [minRho, maxRho];
-    };
-
-    const applyRangeFromSlider = () => {
-        if (!viewer.colorScale || !rMinInput || !rMaxInput) return;
-        let vMin = parseInt(rMinInput.value, 10);
-        let vMax = parseInt(rMaxInput.value, 10);
-        if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-        const [minRho, maxRho] = renderRangeUI(vMin, vMax);
-        viewer.setRange(minRho, maxRho);
-        if (callbacks.onRangeChanged) callbacks.onRangeChanged();
-    };
-
-    const syncRangeUI = () => {
-        if (!viewer.colorScale || !rMinInput || !rMaxInput) return;
-        const [logLo, logHi] = rangeBounds();
-        const span = (logHi - logLo) || 1;
-        const toSlider = (rho) => Math.max(0, Math.min(10000,
-            Math.round(((Math.log10(rho) - logLo) / span) * 10000)));
-        let vMin = toSlider(viewer.settings.minRho);
-        let vMax = toSlider(viewer.settings.maxRho);
-        if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-        renderRangeUI(vMin, vMax);
-    };
-
-    let rangeRaf = 0;
-    const onRangeInput = () => {
-        if (rangeRaf) return;
-        rangeRaf = requestAnimationFrame(() => {
-            rangeRaf = 0;
-            applyRangeFromSlider();
-        });
-    };
-    rMinInput?.addEventListener('input', onRangeInput);
-    rMaxInput?.addEventListener('input', onRangeInput);
     modal.querySelector('#volume-edit-range-reset')?.addEventListener('click', () => {
         viewer.setRange(viewer.colorScale.dataMin, viewer.colorScale.dataMax);
-        syncRangeUI();
-        if (callbacks.onRangeChanged) callbacks.onRangeChanged();
+        if (callbacks.onResetFilter) callbacks.onResetFilter();
     });
-    syncRangeUI();
 
     applyBtn.addEventListener('click', () => {
         const rho = parseFloat(rhoInput.value);
@@ -611,7 +470,7 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
     });
 
     updateCount();
-    return syncRangeUI;
+    return null;
 }
 
 function escapeHtml(text) {

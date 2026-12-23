@@ -62,11 +62,14 @@ export function createLegend(containerElement, colorScale) {
  * счётчик видимых ячеек в текущем диапазоне.
  * @param {HTMLElement} legendEl
  * @param {{minRho:number, maxRho:number, paletteName:string}} colorScale
- * @param {Float32Array} logRho — log10(rho) каждой ячейки
+ * @param {Float64Array|Float32Array} logRho — log10(rho) каждой ячейки
  * @param {Uint8Array} valid — 1, если ячейка валидна
+ * @param {(logRho:number)=>number} [getAlpha] — дополнительная alpha-функция
+ *   (transfer function): ячейки с alpha <= 0 не считаются видимыми.
+ * @returns {{visible:number,total:number}|null}
  */
-export function updateLegend(legendEl, colorScale, logRho, valid) {
-    if (!legendEl || !colorScale) return;
+export function updateLegend(legendEl, colorScale, logRho, valid, getAlpha) {
+    if (!legendEl || !colorScale) return null;
     const { minRho, maxRho, paletteName } = colorScale;
 
     const bar = legendEl.querySelector('.color-scale-bar');
@@ -101,6 +104,7 @@ export function updateLegend(legendEl, colorScale, logRho, valid) {
     if (palEl) palEl.textContent = paletteName;
 
     // Сколько ячеек попадает в текущий диапазон
+    let stats = null;
     if (logRho && valid) {
         const logMin = Math.log10(minRho);
         const logMax = Math.log10(maxRho);
@@ -109,13 +113,17 @@ export function updateLegend(legendEl, colorScale, logRho, valid) {
         for (let i = 0; i < total; i++) {
             if (!valid[i]) continue;
             const lr = logRho[i];
-            if (isLogRhoInRange(lr, logMin, logMax)) visible++;
+            if (!isLogRhoInRange(lr, logMin, logMax)) continue;
+            if (getAlpha && !(getAlpha(lr) > RHO_RANGE_EPSILON)) continue;
+            visible++;
         }
+        stats = { visible, total };
         const visEl = legendEl.querySelector('.cs-visible');
         const totEl = legendEl.querySelector('.cs-total');
         if (visEl) visEl.textContent = visible.toLocaleString();
         if (totEl) totEl.textContent = total.toLocaleString();
     }
+    return stats;
 }
 
 /** Удаляет легенду из DOM. */
