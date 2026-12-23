@@ -26,6 +26,9 @@ import (
 
 // authenticateRequest — общая проверка Firebase-токена: возвращает UID.
 func (h *handler) authenticateRequest(r *http.Request) (string, error) {
+	if uid, _, ok := AuthInfoFromContext(r.Context()); ok {
+		return uid, nil
+	}
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		return "", fmt.Errorf("authorization header is required")
@@ -66,7 +69,7 @@ func (h *handler) GetSolutionVersions(w http.ResponseWriter, r *http.Request, ps
 		return
 	}
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
@@ -158,7 +161,7 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 		return
 	}
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, `{"error":"solution_id is required"}`, http.StatusBadRequest)
 		return
 	}
@@ -166,7 +169,8 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	inputKey, inputName, err := h.findSolutionInput(r.Context(), uid, solutionID)
 	if err != nil {
 		h.logger.Errorf("Rerun: input archive not found for solution %s: %v", solutionID, err)
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusNotFound)
+		// Не раскрываем клиенту детали ошибок S3/внутренней логики
+		http.Error(w, `{"error":"input archive for solution not found"}`, http.StatusNotFound)
 		return
 	}
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,6 +62,25 @@ type handler struct {
 
 	queueStatsMu sync.Mutex
 	queueStats   *queueStatsSnapshot
+
+	uploadSem     chan struct{}
+	uploadSemOnce sync.Once
+}
+
+// acquireUploadSlot ограничивает число одновременных загрузок (крупные файлы
+// до 1 ГБ). При превышении лимита возвращает false — обработчик отвечает 429.
+func (h *handler) acquireUploadSlot() (release func(), ok bool) {
+	h.uploadSemOnce.Do(func() {
+		if h.uploadSem == nil {
+			h.uploadSem = make(chan struct{}, maxConcurrentUploads)
+		}
+	})
+	select {
+	case h.uploadSem <- struct{}{}:
+		return func() { <-h.uploadSem }, true
+	default:
+		return nil, false
+	}
 }
 
 // queueStatsTTL — сколько живёт снимок статистики очереди. Дашборд
@@ -231,10 +251,19 @@ func (h *handler) UploadSolutionFile1(w http.ResponseWriter, r *http.Request, ps
 	solutionID := ps.ByName("solutionID")
 	h.logger.Infof("Verified user token for UID (UploadFile): %s, SolutionID: %s", uid, solutionID)
 
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
 		return
 	}
+
+	release, ok := h.acquireUploadSlot()
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"server is busy","message":"too many concurrent uploads, please try again later"}`))
+		return
+	}
+	defer release()
 
 	// 3. Ограничиваем размер тела запроса (например, 32 МБ)
 	const maxUploadSize int64 = 32 << 20 // 32 MB
@@ -254,8 +283,9 @@ func (h *handler) UploadSolutionFile1(w http.ResponseWriter, r *http.Request, ps
 	}
 	defer file.Close()
 
-	// 5. Проверяем имя файла и расширение
-	filename := fileHeader.Filename
+	// 5. Проверяем имя файла и расширение (имя очищается от путей и опасных
+	// символов, т.к. попадает в S3-ключ, UI и логи)
+	filename := sanitizeUploadFilename(fileHeader.Filename)
 	if filename == "" {
 		http.Error(w, "Filename is missing", http.StatusBadRequest)
 		return
@@ -370,6 +400,13 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	if err != nil {
 		h.logger.Errorf("Failed to read file contents: %v", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	// Проверяем содержимое архива до загрузки в S3: только Profiles.dat и
+	// Coarse.dat, без zip-bomb и недопустимых записей.
+	if err := validateSolutionZip(fileBytes); err != nil {
+		h.logger.Infof("Rejected solution archive for user %s, solution %s: %v", uid, solutionID, err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	h.logger.Infof("S3 Bucket: %s", os.Getenv("AWS_S3_BUCKET_NAME"))
@@ -613,7 +650,7 @@ func (h *handler) GetSolutionFile(w http.ResponseWriter, r *http.Request, ps htt
 	fileKey = strings.TrimPrefix(fileKey, "/")
 
 	// Decode URL-encoded fileKey
-	decodedKey, err := url.QueryUnescape(fileKey)
+	decodedKey, err := url.PathUnescape(fileKey)
 	if err != nil {
 		h.logger.Errorf("Failed to decode file key: %v", err)
 		http.Error(w, `{"error":"invalid file key"}`, http.StatusBadRequest)
@@ -668,30 +705,37 @@ func (h *handler) GetSolutionFile(w http.ResponseWriter, r *http.Request, ps htt
 	// Get file metadata
 	fileName := filepath.Base(decodedKey)
 
-	// Set headers
-	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", fileName))
-
-	// Try to detect content type
-	if result.ContentType != nil {
-		w.Header().Set("Content-Type", *result.ContentType)
+	// Всегда отдаём файл как вложение и определяем Content-Type только по
+	// белому списку расширений, а не по метаданным из S3: иначе HTML/SVG из
+	// хранилища исполнялся бы в origin сервиса (same-origin XSS).
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": fileName}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
 	} else {
-		// Fallback based on extension
-		ext := strings.ToLower(filepath.Ext(fileName))
-		switch ext {
-		case ".txt", ".log", ".dat":
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		case ".json":
-			w.Header().Set("Content-Type", "application/json")
-		case ".png":
-			w.Header().Set("Content-Type", "image/png")
-		case ".jpg", ".jpeg":
-			w.Header().Set("Content-Type", "image/jpeg")
-		case ".pdf":
-			w.Header().Set("Content-Type", "application/pdf")
-		default:
-			w.Header().Set("Content-Type", "application/octet-stream")
-		}
+		w.Header().Set("Content-Disposition", "attachment")
 	}
+
+	ext := strings.ToLower(filepath.Ext(fileName))
+	contentType := "application/octet-stream"
+	switch ext {
+	case ".txt", ".log", ".dat":
+		contentType = "text/plain; charset=utf-8"
+	case ".json":
+		contentType = "application/json"
+	case ".png":
+		contentType = "image/png"
+	case ".jpg", ".jpeg":
+		contentType = "image/jpeg"
+	case ".gif":
+		contentType = "image/gif"
+	case ".webp":
+		contentType = "image/webp"
+	case ".pdf":
+		contentType = "application/pdf"
+	case ".zip":
+		contentType = "application/zip"
+	}
+	w.Header().Set("Content-Type", contentType)
 
 	if result.ContentLength != nil {
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", *result.ContentLength))
@@ -1030,11 +1074,20 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 	}
 	uid := token.UID
 	solutionID := ps.ByName("solutionID")
-	if solutionID == "" {
+	if solutionID == "" || !isValidSolutionID(solutionID) {
 		http.Error(w, "Solution ID is required", http.StatusBadRequest)
 		return
 	}
 	h.logger.Infof("Raw upload request from UID %s for solution %s", uid, solutionID)
+
+	release, ok := h.acquireUploadSlot()
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"server is busy","message":"too many concurrent uploads, please try again later"}`))
+		return
+	}
+	defer release()
 
 	// Ограничиваем общий размер тела запроса (до 1 ГБ). ParseMultipartForm
 	// хранит до 32 МБ в памяти, остальное — во временных файлах.
@@ -1054,7 +1107,7 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 	}
 	defer file.Close()
 
-	filename := filepath.Base(fileHeader.Filename)
+	filename := sanitizeUploadFilename(fileHeader.Filename)
 	if filename == "" || filename == "." {
 		http.Error(w, "Filename is missing", http.StatusBadRequest)
 		return
@@ -1093,7 +1146,17 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 
 	// Опциональные метаданные станции (JSON из браузерного конвертера)
 	var metadataKey string
-	if metaVal := r.FormValue("metadata"); strings.TrimSpace(metaVal) != "" {
+	var metaVal string
+	if r.MultipartForm != nil {
+		if vals := r.MultipartForm.Value["metadata"]; len(vals) > 0 {
+			metaVal = vals[0]
+		}
+	}
+	if strings.TrimSpace(metaVal) != "" {
+		if len(metaVal) > maxMetadataSize {
+			http.Error(w, "metadata is too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		metadataKey = fmt.Sprintf("users/%s/solutions/%s/raw/station_metadata.json", uid, solutionID)
 		metaInput := &s3.PutObjectInput{
 			Bucket:      aws.String(bucket),

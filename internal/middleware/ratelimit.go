@@ -1,16 +1,20 @@
 package middleware
 
 import (
+	"math"
+	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/julienschmidt/httprouter"
 )
 
-// RateLimiter хранит информацию о запросах пользователя
+// RateLimiter хранит информацию о запросах (по IP или по пользователю)
+// в окне фиксированной длины: не более maxRequests запросов за window.
 type RateLimiter struct {
-	mu       sync.RWMutex
+	mu       sync.Mutex
 	requests map[string]*userLimit
 
 	// Настройки лимитов
@@ -20,9 +24,10 @@ type RateLimiter struct {
 	// Cleanup
 	cleanupInterval time.Duration
 	stopCleanup     chan struct{}
+	stopOnce        sync.Once
 }
 
-// userLimit хранит информацию о запросах конкретного пользователя
+// userLimit хранит информацию о запросах конкретного ключа (IP/UID)
 type userLimit struct {
 	tokens    int       // Оставшиеся токены
 	lastReset time.Time // Время последнего сброса
@@ -32,11 +37,17 @@ type userLimit struct {
 // maxRequests - максимальное количество запросов в окне
 // window - временное окно (например, 1 минута)
 func NewRateLimiter(maxRequests int, window time.Duration) *RateLimiter {
+	if maxRequests <= 0 {
+		maxRequests = 1
+	}
+	if window <= 0 {
+		window = time.Minute
+	}
 	rl := &RateLimiter{
 		requests:        make(map[string]*userLimit),
 		maxRequests:     maxRequests,
 		window:          window,
-		cleanupInterval: window * 2, // Очистка старых записей каждые 2 окна
+		cleanupInterval: window, // Очистка старых записей раз в окно
 		stopCleanup:     make(chan struct{}),
 	}
 
@@ -46,55 +57,72 @@ func NewRateLimiter(maxRequests int, window time.Duration) *RateLimiter {
 	return rl
 }
 
-// Allow проверяет, разрешен ли запрос для данного пользователя
-func (rl *RateLimiter) Allow(userID string) bool {
+// Allow проверяет, разрешен ли запрос для данного ключа.
+func (rl *RateLimiter) Allow(key string) bool {
+	if key == "" {
+		// Пустой ключ не должен давать неограниченный доступ
+		key = "anonymous"
+	}
+
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	now := time.Now()
 
-	// Получаем или создаем запись для пользователя
-	limit, exists := rl.requests[userID]
-	if !exists {
-		rl.requests[userID] = &userLimit{
+	limit, exists := rl.requests[key]
+	if !exists || now.Sub(limit.lastReset) > rl.window {
+		rl.requests[key] = &userLimit{
 			tokens:    rl.maxRequests - 1,
 			lastReset: now,
 		}
 		return true
 	}
 
-	// Проверяем, нужно ли сбросить счетчик
-	if now.Sub(limit.lastReset) > rl.window {
-		limit.tokens = rl.maxRequests - 1
-		limit.lastReset = now
-		return true
-	}
-
-	// Проверяем, есть ли доступные токены
 	if limit.tokens > 0 {
 		limit.tokens--
 		return true
 	}
-
 	return false
 }
 
-// GetRemaining возвращает количество оставшихся запросов для пользователя
-func (rl *RateLimiter) GetRemaining(userID string) int {
-	rl.mu.RLock()
-	defer rl.mu.RUnlock()
+// GetRemaining возвращает количество оставшихся запросов для ключа.
+func (rl *RateLimiter) GetRemaining(key string) int {
+	if key == "" {
+		key = "anonymous"
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
 
-	limit, exists := rl.requests[userID]
+	limit, exists := rl.requests[key]
 	if !exists {
 		return rl.maxRequests
 	}
-
-	// Если окно прошло, возвращаем полный лимит
 	if time.Since(limit.lastReset) > rl.window {
 		return rl.maxRequests
 	}
-
+	if limit.tokens < 0 {
+		return 0
+	}
 	return limit.tokens
+}
+
+// RetryAfter возвращает, через сколько секунд окно лимита сбросится.
+func (rl *RateLimiter) RetryAfter(key string) time.Duration {
+	if key == "" {
+		key = "anonymous"
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	limit, exists := rl.requests[key]
+	if !exists {
+		return 0
+	}
+	left := rl.window - time.Since(limit.lastReset)
+	if left < 0 {
+		return 0
+	}
+	return left
 }
 
 // cleanup периодически удаляет устаревшие записи
@@ -107,10 +135,9 @@ func (rl *RateLimiter) cleanup() {
 		case <-ticker.C:
 			rl.mu.Lock()
 			now := time.Now()
-			for userID, limit := range rl.requests {
-				// Удаляем записи старше двух окон
+			for key, limit := range rl.requests {
 				if now.Sub(limit.lastReset) > rl.window*2 {
-					delete(rl.requests, userID)
+					delete(rl.requests, key)
 				}
 			}
 			rl.mu.Unlock()
@@ -120,38 +147,78 @@ func (rl *RateLimiter) cleanup() {
 	}
 }
 
-// Stop останавливает фоновую очистку
+// Stop останавливает фоновую очистку (безопасно вызывать несколько раз).
 func (rl *RateLimiter) Stop() {
-	close(rl.stopCleanup)
+	rl.stopOnce.Do(func() {
+		close(rl.stopCleanup)
+	})
 }
 
-// Middleware для интеграции с httprouter
-// Требует, чтобы userID был доступен через контекст или как параметр
+// ClientIP возвращает адрес клиента из RemoteAddr. X-Forwarded-For намеренно
+// не используется: этот заголовок подделывается клиентом, если сервис не
+// стоит за доверенным прокси, который его перезаписывает.
+func ClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	if r.RemoteAddr != "" {
+		return r.RemoteAddr
+	}
+	return "unknown"
+}
+
+func (rl *RateLimiter) keyFor(r *http.Request, getUserID func(*http.Request) string) string {
+	if getUserID != nil {
+		if key := getUserID(r); key != "" {
+			return key
+		}
+	}
+	return "ip:" + ClientIP(r)
+}
+
+// MiddlewareHTTP оборачивает обычный http.Handler: лимит проверяется по
+// ключу из getUserID (например, UID из проверенного токена), а если ключа
+// нет — по IP клиента. Пустой ключ больше не пропускается без проверки.
+func (rl *RateLimiter) MiddlewareHTTP(getUserID func(*http.Request) string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key := rl.keyFor(r, getUserID)
+			if !rl.Allow(key) {
+				writeRateLimited(w, rl, key)
+				return
+			}
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rl.maxRequests))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(rl.GetRemaining(key)))
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func writeRateLimited(w http.ResponseWriter, rl *RateLimiter, key string) {
+	retryAfter := int(math.Ceil(rl.RetryAfter(key).Seconds()))
+	if retryAfter < 1 {
+		retryAfter = 1
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rl.maxRequests))
+	w.Header().Set("X-RateLimit-Remaining", "0")
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = w.Write([]byte(`{"error":"rate limit exceeded","message":"too many requests, please try again later"}`))
+}
+
+// Middleware для интеграции с httprouter (совместимость с прежним API).
 func (rl *RateLimiter) Middleware(getUserID func(r *http.Request) string) func(httprouter.Handle) httprouter.Handle {
 	return func(next httprouter.Handle) httprouter.Handle {
 		return func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
-			userID := getUserID(r)
-
-			if userID == "" {
-				// Если userID не определен, пропускаем проверку
-				// (аутентификация должна быть проверена раньше)
-				next(w, r, ps)
+			key := rl.keyFor(r, getUserID)
+			if !rl.Allow(key) {
+				writeRateLimited(w, rl, key)
 				return
 			}
-
-			if !rl.Allow(userID) {
-				remaining := rl.GetRemaining(userID)
-				w.Header().Set("X-RateLimit-Limit", string(rune(rl.maxRequests)))
-				w.Header().Set("X-RateLimit-Remaining", string(rune(remaining)))
-				w.Header().Set("Retry-After", string(rune(int(rl.window.Seconds()))))
-				http.Error(w, `{"error":"rate limit exceeded","message":"too many requests, please try again later"}`, http.StatusTooManyRequests)
-				return
-			}
-
-			// Добавляем заголовки с информацией о лимитах
-			remaining := rl.GetRemaining(userID)
-			w.Header().Set("X-RateLimit-Limit", string(rune(rl.maxRequests)))
-			w.Header().Set("X-RateLimit-Remaining", string(rune(remaining)))
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rl.maxRequests))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(rl.GetRemaining(key)))
 
 			next(w, r, ps)
 		}

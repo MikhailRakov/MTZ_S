@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"cloud.google.com/go/firestore"
 	"github.com/julienschmidt/httprouter"
@@ -61,7 +62,8 @@ func (h *handler) GetSolutions(w http.ResponseWriter, r *http.Request, _ httprou
 
 	// 4. Получаем ссылку на подколлекцию 'solutions'
 	solutionsCollection := client.Collection("users").Doc(uid).Collection("solutions").
-		OrderBy("create_date", firestore.Desc)
+		OrderBy("create_date", firestore.Desc).
+		Limit(maxSolutionsPerUser)
 
 	// 5. Получаем все документы из подколлекции
 	iter := solutionsCollection.Documents(r.Context())
@@ -209,6 +211,8 @@ func (h *handler) CreateSolution(w http.ResponseWriter, r *http.Request, _ httpr
 	h.logger.Infof("Verified user token for UID (CreateSolution): %s", uid)
 
 	// --- 2. Чтение и парсинг тела запроса ---
+	// Ограничиваем тело запроса (ожидается маленький JSON {"name": "..."})
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10) // 8 KiB
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		h.logger.Errorf("Failed to read request body: %v", err)
@@ -226,8 +230,13 @@ func (h *handler) CreateSolution(w http.ResponseWriter, r *http.Request, _ httpr
 		return
 	}
 
+	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		http.Error(w, "Solution name is required", http.StatusBadRequest)
+		return
+	}
+	if utf8.RuneCountInString(req.Name) > maxSolutionNameLen {
+		http.Error(w, "Solution name is too long", http.StatusBadRequest)
 		return
 	}
 

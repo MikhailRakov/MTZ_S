@@ -13,6 +13,7 @@ import (
 
 func (h *handler) GetOrCreateUser(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// 1. Получаем ID токен из тела запроса
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10) // 16 KiB
 	var req struct {
 		IDToken string `json:"idToken"`
 	}

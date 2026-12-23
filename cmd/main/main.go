@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"time"
 
@@ -169,18 +170,150 @@ func main() {
 		logger.Errorf("RabbitMQ is not available at startup: %v — will reconnect on demand", err)
 	}
 
-	// Создаем rate limiter
-	// 20 запросов в минуту на пользователя
-	rateLimiter := middleware.NewRateLimiter(20, time.Minute)
-	defer rateLimiter.Stop()
-	logger.Info("Rate limiter initialized: 20 requests per minute per user")
+	// Rate limiting. Раньше лимитер создавался, но не был подключён ни к
+	// одному маршруту. Теперь:
+	//  - apiLimiter: 120 запросов/мин на пользователя (UID из проверенного
+	//    Firebase-токена), а для неаутентифицированных запросов — на IP;
+	//  - strictLimiter: 30 запросов/мин на IP для криптопроверки токена
+	//    (/auth/firebase/verify) и статистики очереди (/api/system/stats).
+	apiLimiter := middleware.NewRateLimiter(120, time.Minute)
+	strictLimiter := middleware.NewRateLimiter(30, time.Minute)
+	defer apiLimiter.Stop()
+	defer strictLimiter.Stop()
+	logger.Info("Rate limiters initialized: 120 req/min per user (API), 30 req/min per IP (strict endpoints)")
+
+	if len(allowedEmailDomains()) == 0 && len(allowedEmails()) == 0 {
+		logger.Warn("ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS не заданы — доступ разрешён любому Google-аккаунту (открытая регистрация)")
+	} else {
+		logger.Info("Email allowlist enabled for authentication")
+	}
 
 	logger.Info("register user handler")
 	handler := user.NewHandler(logger, firebaseApp, authClient, rabbitMgr, s3Client)
 	handler.Register(router)
 
 	defer rabbitMgr.Close() // Закрываем соединение при завершении
-	logger.Info("Starting server...")
-	start(router, cfg)
 
+	// Собираем цепочку middleware: security headers → лимиты → email
+	// allowlist → маршрутизатор.
+	isAPI := func(r *http.Request) bool {
+		p := r.URL.Path
+		return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/auth/")
+	}
+	isStrict := func(r *http.Request) bool {
+		switch r.URL.Path {
+		case "/auth/firebase/verify", "/api/system/stats":
+			return true
+		}
+		return false
+	}
+	userKey := func(r *http.Request) string {
+		uid, _, ok := verifyBearer(r)
+		if !ok {
+			return ""
+		}
+		return "uid:" + uid
+	}
+
+	var chain http.Handler = router
+	chain = middleware.PathRateLimit(strictLimiter, isStrict, nil)(chain)
+	chain = middleware.PathRateLimit(apiLimiter, isAPI, userKey)(chain)
+	chain = authContextMiddleware(chain)
+	chain = middleware.SecurityHeaders(chain)
+
+	logger.Info("Starting server...")
+	start(chain, cfg)
+
+}
+
+// verifyBearer проверяет Firebase ID token из заголовка Authorization.
+func verifyBearer(r *http.Request) (uid, email string, ok bool) {
+	if uid, email, ok := user.AuthInfoFromContext(r.Context()); ok {
+		return uid, email, true
+	}
+	authHeader := r.Header.Get("Authorization")
+	const bearerPrefix = "Bearer "
+	if !strings.HasPrefix(authHeader, bearerPrefix) {
+		return "", "", false
+	}
+	idToken := strings.TrimSpace(authHeader[len(bearerPrefix):])
+	if idToken == "" || authClient == nil {
+		return "", "", false
+	}
+	token, err := authClient.VerifyIDToken(r.Context(), idToken)
+	if err != nil {
+		return "", "", false
+	}
+	if e, eok := token.Claims["email"].(string); eok {
+		email = e
+	}
+	return token.UID, email, true
+}
+
+func splitEnvList(name string) []string {
+	raw := os.Getenv(name)
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.ToLower(strings.TrimSpace(p))
+		p = strings.TrimPrefix(p, "@")
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func allowedEmailDomains() []string { return splitEnvList("ALLOWED_EMAIL_DOMAINS") }
+func allowedEmails() []string       { return splitEnvList("ALLOWED_EMAILS") }
+
+// isEmailAllowed проверяет email по allowlist из окружения. Если ни
+// ALLOWED_EMAIL_DOMAINS, ни ALLOWED_EMAILS не заданы — ограничения нет.
+func isEmailAllowed(email string) bool {
+	domains := allowedEmailDomains()
+	emails := allowedEmails()
+	if len(domains) == 0 && len(emails) == 0 {
+		return true
+	}
+	e := strings.ToLower(strings.TrimSpace(email))
+	for _, allowed := range emails {
+		if e == allowed {
+			return true
+		}
+	}
+	at := strings.LastIndex(e, "@")
+	if at < 0 || at == len(e)-1 {
+		return false
+	}
+	domain := e[at+1:]
+	for _, d := range domains {
+		if domain == d {
+			return true
+		}
+	}
+	return false
+}
+
+// authContextMiddleware однократно проверяет Firebase-токен для
+// пользовательского API, кладёт UID/email в контекст запроса (их используют
+// лимитер и обработчики) и не пускает аккаунты не из allowlist
+// (закрывает открытую регистрацию при заданных ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS).
+func authContextMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/users/self") {
+			if uid, email, ok := verifyBearer(r); ok {
+				r = r.WithContext(user.WithAuthInfo(r.Context(), uid, email))
+				if (len(allowedEmailDomains()) > 0 || len(allowedEmails()) > 0) && !isEmailAllowed(email) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(`{"error":"access denied","message":"account is not allowed"}`))
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

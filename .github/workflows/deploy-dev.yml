@@ -45,13 +45,24 @@ jobs:
     runs-on: self-hosted
     steps:
       - name: Deploy to dev server
+        env:
+          RABBITMQ_URL: ${{ secrets.RABBITMQ_URL }}
+          AWS_S3_ENDPOINT: ${{ secrets.AWS_S3_ENDPOINT }}
+          AWS_S3_REGION: ${{ secrets.AWS_S3_REGION }}
+          AWS_S3_BUCKET_NAME: ${{ secrets.AWS_S3_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ALLOWED_EMAIL_DOMAINS: ${{ secrets.ALLOWED_EMAIL_DOMAINS }}
+          ALLOWED_EMAILS: ${{ secrets.ALLOWED_EMAILS }}
         run: |
-          set -e
+          set -euo pipefail
 
           echo "🔧 Deploying DEV version..."
 
           echo "🔐 Создание директорий..."
-          mkdir -p ~/mtz-server-dev/logs
+          mkdir -p ~/mtz-server-dev/logs ~/mtz-server-dev/secrets
+          chmod 750 ~/mtz-server-dev/logs
+          chmod 700 ~/mtz-server-dev/secrets
 
           echo "🔑 Декодирование serviceAccountKey.json..."
           echo "${{ secrets.FIREBASE_KEY_BASE64 }}" | base64 -d > ~/mtz-server-dev/serviceAccountKey.json
@@ -59,7 +70,7 @@ jobs:
 
           echo "📝 Декодирование config.yml..."
           echo "${{ secrets.CONFIG_YML_BASE64 }}" | base64 -d > ~/mtz-server-dev/config.yml
-          chmod 644 ~/mtz-server-dev/config.yml
+          chmod 600 ~/mtz-server-dev/config.yml
 
           echo "🔑 Логин в GHCR..."
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
@@ -70,16 +81,38 @@ jobs:
           echo "🧹 Остановка старого контейнера..."
           docker rm -f mtz-server-dev 2>/dev/null || true
 
+          # Секреты передаём через --env-file (права 600), а не через -e:
+          # аргументы -e видны в docker inspect/ps и в логах CI.
+          clean_value() {
+            local v="${1//$'\r'/}"
+            v="${v//$'\n'/}"
+            printf '%s' "$v"
+          }
+          ENV_FILE="$HOME/mtz-server-dev/secrets/app.env"
+          umask 077
+          TMP_ENV="$(mktemp "$HOME/mtz-server-dev/secrets/app.env.XXXXXX")"
+          {
+            printf 'RABBITMQ_URL=%s\n' "$(clean_value "$RABBITMQ_URL")"
+            printf 'AWS_S3_ENDPOINT=%s\n' "$(clean_value "$AWS_S3_ENDPOINT")"
+            printf 'AWS_S3_REGION=%s\n' "$(clean_value "$AWS_S3_REGION")"
+            printf 'AWS_S3_BUCKET_NAME=%s\n' "$(clean_value "$AWS_S3_BUCKET_NAME")"
+            printf 'AWS_ACCESS_KEY_ID=%s\n' "$(clean_value "$AWS_ACCESS_KEY_ID")"
+            printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$(clean_value "$AWS_SECRET_ACCESS_KEY")"
+            printf 'ALLOWED_EMAIL_DOMAINS=%s\n' "$(clean_value "${ALLOWED_EMAIL_DOMAINS:-}")"
+            printf 'ALLOWED_EMAILS=%s\n' "$(clean_value "${ALLOWED_EMAILS:-}")"
+          } > "$TMP_ENV"
+          chmod 600 "$TMP_ENV"
+          mv "$TMP_ENV" "$ENV_FILE"
+
           echo "🚀 Запуск нового DEV контейнера..."
           docker run -d --name mtz-server-dev \
+            --env-file "$ENV_FILE" \
+            --security-opt no-new-privileges:true \
+            --cap-drop ALL \
+            --memory 2g \
+            --cpus 2 \
             --add-host=host.docker.internal:host-gateway \
-            -e RABBITMQ_URL=${{ secrets.RABBITMQ_URL }} \
             -e PORT=8081 \
-            -e AWS_S3_ENDPOINT=${{ secrets.AWS_S3_ENDPOINT }} \
-            -e AWS_S3_REGION=${{ secrets.AWS_S3_REGION }} \
-            -e AWS_S3_BUCKET_NAME=${{ secrets.AWS_S3_BUCKET_NAME }} \
-            -e AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }} \
-            -e AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_SECRET_ACCESS_KEY }} \
             -p 8081:8080 \
             -v ~/mtz-server-dev/serviceAccountKey.json:/app/serviceAccountKey.json:ro \
             -v ~/mtz-server-dev/config.yml:/app/config.yml:ro \
