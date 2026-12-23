@@ -17,11 +17,15 @@
  * @param {number} opts.xExtent — размер модели вдоль East (scene X), м
  * @param {number} opts.yExtent — размер модели вдоль North (scene Y), м
  * @param {number} opts.zExtent — размер модели по глубине (scene Z), м
+ * @param {number} [opts.zVisualScale=1] — визуальное растяжение оси Z (данные не меняются)
  * @param {number} [opts.axisLength] — длина оси (по умолчанию 0.7 от max extent)
  * @returns {THREE.Group} группа, готовая для scene.add()
  */
-export function createCoordinateAxes(THREE, { xExtent, yExtent, zExtent, axisLength = null }) {
-    const maxExtent = Math.max(xExtent, yExtent, zExtent);
+export function createCoordinateAxes(THREE, {
+    xExtent, yExtent, zExtent, zVisualScale = 1, axisLength = null
+}) {
+    const visualZExtent = zExtent * (zVisualScale > 0 ? zVisualScale : 1);
+    const maxExtent = Math.max(xExtent, yExtent, visualZExtent);
     const length = axisLength ?? maxExtent * 0.7;
     const arrowSize = length * 0.04;
     const labelDistance = length * 1.12;

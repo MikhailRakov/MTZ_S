@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { isLogRhoInRange } from '../../front/js/utils/colorScaleLegend.js';
 import { ResultViewer } from '../../front/js/utils/resultViewer.js';
+import { computeVisualZScale } from '../../front/js/utils/gridUtils.js';
 
 function createViewerHarness(modelData) {
     const viewer = new ResultViewer();
@@ -98,4 +99,37 @@ test('ResultViewer хранит log10(rho) в Float64 и показывает р
     assert.deepEqual(matrices.get(0), [0, 0, 0]);
     assert.deepEqual(matrices.get(1), [0, 0, 0]);
     assert.deepEqual(matrices.get(2), [20, 10, 50]);
+});
+
+test('computeVisualZScale растягивает только плоскую ось Z и ограничивает множитель', () => {
+    assert.equal(computeVisualZScale(400000, 200000, 50000), 6);
+    assert.equal(computeVisualZScale(100, 100, 100), 1);
+    assert.equal(computeVisualZScale(100, 100, 200), 1, 'Z в сцене нельзя сжимать');
+    assert.equal(computeVisualZScale(1e9, 1e9, 1000), 40);
+    assert.equal(computeVisualZScale(0, 100, 100), 1);
+});
+
+test('ResultViewer растягивает Z только в сцене, реальные глубины остаются в метрах', () => {
+    const modelData = {
+        nX: 1,
+        nY: 1,
+        nZ: 1,
+        xCells: [200000],
+        yCells: [400000],
+        zCells: [50000],
+        rhoValues: [100],
+    };
+    const { viewer, matrices } = createViewerHarness(modelData);
+
+    // Среднее горизонтальных размеров / глубина = (400 + 200) / 2 / 50 = 6.
+    assert.equal(viewer._zVisualScale, 6);
+    assert.deepEqual(Array.from(viewer._zCum), [0, 50000]);
+    assert.deepEqual(viewer._boundsZ, [-300000, 0]);
+    assert.deepEqual(Array.from(modelData.zCells), [50000]);
+
+    viewer.setRange(100, 100);
+    // Матрица ячейки в сцене: X=400 км, Y=200 км, визуальный Z=300 км.
+    assert.deepEqual(matrices.get(0), [400000, 200000, 300000]);
+    assert.deepEqual(viewer.getCellInfo(0).depthBottom, 50000);
+    assert.deepEqual(viewer.getLayerDepthRange(0), { top: 0, bottom: 50000 });
 });

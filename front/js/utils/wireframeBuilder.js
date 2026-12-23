@@ -38,6 +38,7 @@ export function addCubeWireframe(vertices, colors, x1, x2, y1, y2, z1, z2, color
  * @param {number[]} [opts.color] — цвет рёбер [r,g,b] в [0,1], по умолчанию [0.8, 0.85, 0.9]
  * @param {number} [opts.opacity] — прозрачность, по умолчанию 0.5
  * @param {number} [opts.maxPerAxis] — максимум линий на горизонтальную ось (~шаг прореживания)
+ * @param {number} [opts.zScale] — визуальное растяжение Z в сцене (данные модели не меняются)
  * @returns {THREE.LineSegments}
  */
 export function buildWireframe(THREE, modelData, opts = {}) {
@@ -45,6 +46,7 @@ export function buildWireframe(THREE, modelData, opts = {}) {
     const color = opts.color ?? [0.8, 0.85, 0.9];
     const opacity = opts.opacity ?? 0.5;
     const maxPerAxis = opts.maxPerAxis ?? 30;
+    const zScale = opts.zScale > 0 ? opts.zScale : 1;
 
     const eastPositions = calculatePositions(yCells);   // scene X = East  (model Y)
     const northPositions = calculatePositions(xCells);  // scene Y = North (model X)
@@ -66,8 +68,8 @@ export function buildWireframe(THREE, modelData, opts = {}) {
                 const x2 = eastPositions[j + 1] + eastOffset;
                 const y1 = northPositions[i] + northOffset;
                 const y2 = northPositions[i + 1] + northOffset;
-                const z1 = -zPositions[k];
-                const z2 = -zPositions[k + 1];
+                const z1 = -zPositions[k] * zScale;
+                const z2 = -zPositions[k + 1] * zScale;
                 addCubeWireframe(vertices, colors, x1, x2, y1, y2, z1, z2, color);
             }
         }

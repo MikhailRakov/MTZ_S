@@ -4,7 +4,10 @@
 
 import { loadThree } from '../../utils/threeLoader.js';
 import { createCoordinateAxes } from '../../utils/coordinateAxes.js';
-import { calculatePositions as sharedCalculatePositions } from '../../utils/gridUtils.js';
+import {
+    calculatePositions as sharedCalculatePositions,
+    computeVisualZScale
+} from '../../utils/gridUtils.js';
 
 // Defaults for the automatic grid size suggestion.
 // Horizontal cell size is derived from the station spacing. The skin depth
@@ -23,6 +26,7 @@ export const GRID_DEFAULTS = {
     maxPaddingRatio: 0.5,      // side padding <= 0.5 * core zone on each side
     maxDepthRatio: 0.75,       // model depth <= 0.75 * max station range
     maxModelDepth: 50000,      // Moho boundary (~50 km): deeper than this is mantle, MTZ cannot resolve it
+    maxSideMarginDepthFactor: 1.0, // side padding <= 1 * model depth (realistic box, not hundreds of km)
     minCells: 6,
     minZCells: 10,
     maxZCells: 100,
@@ -45,6 +49,7 @@ export class CoarseGenerator {
         this.gridMesh = null;
         this._THREE = null;
         this._OrbitControls = null;
+        this._zVisualScale = 1;    // только отображение: глубина сцены = реальная глубина * множитель
     }
 
     /** Ленивая загрузка Three.js (общий загрузчик ./threeLoader.js). */
@@ -221,6 +226,28 @@ export class CoarseGenerator {
         };
     }
 
+    // Reduce a side padding to the cap (e.g. proportional to the model depth)
+    // and recompute the padding cell count. The core (station) zone is untouched.
+    capAxisSideMargin(axis, maxMargin, o, axisLabel, notes) {
+        if (!(maxMargin >= 0) || !(axis.sideMargin > maxMargin + 1)) return axis;
+        const sideMargin = maxMargin;
+        const padHalf = Math.max(1,
+            this.geometricCount(axis.target, o.growthFactor, sideMargin, 1));
+        let nCells = 2 * (axis.coreHalf + padHalf);
+        const maxEven = o.maxCells - (o.maxCells % 2);
+        const minEven = o.minCells + (o.minCells % 2);
+        if (nCells > maxEven) {
+            notes.push(`${axisLabel}: нужно ${nCells} ячеек, ограничено до ${maxEven}`);
+            nCells = maxEven;
+        }
+        if (nCells < minEven) nCells = minEven;
+        notes.push(
+            `${axisLabel}: боковая область ограничена до ${(sideMargin / 1000).toFixed(1)} км ` +
+            `(не более глубины модели; без этого ограничения было бы ${(axis.sideMargin / 1000).toFixed(1)} км)`
+        );
+        return { ...axis, sideMargin, padHalf, nCells, sideMarginLimited: true };
+    }
+
     // Derive the whole grid configuration from the data.
     // Pure function of (profilesStats, overrides) - safe to call on every form change.
     suggestGridConfig(profilesStats, overrides = {}) {
@@ -244,9 +271,9 @@ export class CoarseGenerator {
 
         // Horizontal axes - each one gets its own cell size, because the station
         // spacing differs per axis (the reference file has 30 km on X, 60 km on Y)
-        const ax = this.suggestAxis(profilesStats.xMin, profilesStats.xMax,
+        let ax = this.suggestAxis(profilesStats.xMin, profilesStats.xMax,
             profilesStats.xCoords, o, ctx, 'X (север)', notes);
-        const ay = this.suggestAxis(profilesStats.yMin, profilesStats.yMax,
+        let ay = this.suggestAxis(profilesStats.yMin, profilesStats.yMax,
             profilesStats.yCoords, o, ctx, 'Y (восток)', notes);
 
         // Depth is also bounded relative to the survey so that a small profile
@@ -277,6 +304,14 @@ export class CoarseGenerator {
                 `(по скин-слою было бы ${(skinTargetDepth / 1000).toFixed(1)} км)`
             );
         }
+
+        // Horizontal padding is also capped in proportion to the realistic model
+        // depth: a 50 km deep model should not be flanked by hundreds of km of
+        // padding just because the station network is large. Otherwise the
+        // model box stretches far beyond the survey (e.g. 2.4x the network).
+        const maxSideMargin = o.maxSideMarginDepthFactor * targetDepth;
+        ax = this.capAxisSideMargin(ax, maxSideMargin, o, 'X (север)', notes);
+        ay = this.capAxisSideMargin(ay, maxSideMargin, o, 'Y (восток)', notes);
 
         // Vertical axis: smooth thickness ramp (see generateZCells). The first
         // layer resolves the shortest-period skin depth; the rest grows by an
@@ -761,7 +796,12 @@ export class CoarseGenerator {
         const xExtent = xCells.reduce((a, b) => a + b, 0);
         const yExtent = yCells.reduce((a, b) => a + b, 0);
         const zExtent = zCells.reduce((a, b) => a + b, 0);
-        const maxExtent = Math.max(xExtent, yExtent, zExtent);
+        // Визуальное растяжение Z: данные сетки (Coarse.dat, zCells) не меняются.
+        this._zVisualScale = computeVisualZScale(xExtent, yExtent, zExtent);
+        const visualZExtent = zExtent * this._zVisualScale;
+        const maxExtent = Math.max(xExtent, yExtent, visualZExtent);
+        console.log(`[COARSE GENERATOR] Visual Z stretch: x${this._zVisualScale.toFixed(2)} ` +
+            `(real ${(zExtent / 1000).toFixed(2)} km -> scene ${(visualZExtent / 1000).toFixed(2)} km)`);
 
         this.camera = new this._THREE.PerspectiveCamera(50, width / height, maxExtent * 0.01, maxExtent * 10);
 
@@ -772,7 +812,7 @@ export class CoarseGenerator {
         const cameraDistance = maxExtent * 1.5;
         // Position camera to see the grid from an angle
         this.camera.position.set(cameraDistance * 0.8, cameraDistance * 0.8, cameraDistance * 1.0);
-        this.camera.lookAt(0, 0, -zExtent * 0.3);
+        this.camera.lookAt(0, 0, -visualZExtent * 0.3);
 
         // Renderer with better settings
         this.renderer = new this._THREE.WebGLRenderer({
@@ -790,7 +830,7 @@ export class CoarseGenerator {
         this.controls.dampingFactor = 0.08;
         this.controls.maxDistance = maxExtent * 5;
         this.controls.minDistance = maxExtent * 0.1;
-        this.controls.target.set(0, 0, -zExtent * 0.3);
+        this.controls.target.set(0, 0, -visualZExtent * 0.3);
 
         // Lights - improved for better visibility
         const ambientLight = new this._THREE.AmbientLight(0xffffff, 0.6);
@@ -961,6 +1001,7 @@ export class CoarseGenerator {
             xExtent: yExtent,   // scene X = East = model Y extent
             yExtent: xExtent,   // scene Y = North = model X extent
             zExtent,
+            zVisualScale: this._zVisualScale,
             axisLength: maxExtent * 0.7,
         });
         this.scene.add(axesGroup);
@@ -969,6 +1010,7 @@ export class CoarseGenerator {
     // Add grid mesh to scene
     addGridToScene(gridData) {
         const { xCells, yCells, zCells } = gridData;
+        const zScale = this._zVisualScale || 1;
 
         // Scene axes follow the geographic convention used for MT models:
         //   model X = North -> scene Y,  model Y = East -> scene X,  depth -> -scene Z.
@@ -1013,7 +1055,7 @@ export class CoarseGenerator {
         for (const k of layersToShow) {
             if (k >= zPositions.length) continue;
 
-            const z = -zPositions[k];  // Z is vertical (negative = down into earth)
+            const z = -zPositions[k] * zScale;  // сцена: визуально растянутая глубина
             const depthRatio = k / zCells.length;
             const color = k === 0 ? colorSurface :
                          k <= 2 ? colorPrimary :
@@ -1064,7 +1106,7 @@ export class CoarseGenerator {
                 // Vertical line from surface (z=0) to bottom (z=-depth)
                 addLine(
                     [x, y, 0],
-                    [x, y, -zPositions[zPositions.length - 1]],
+                    [x, y, -zPositions[zPositions.length - 1] * zScale],
                     [color.r * opacity, color.g * opacity, color.b * opacity]
                 );
             }
@@ -1087,7 +1129,7 @@ export class CoarseGenerator {
                 const x = xPositions[i] + xOffset;
                 addLine(
                     [x, y, 0],
-                    [x, y, -zPositions[zPositions.length - 1]],
+                    [x, y, -zPositions[zPositions.length - 1] * zScale],
                     [planeColor.r * planeOpacity, planeColor.g * planeOpacity, planeColor.b * planeOpacity]
                 );
             }
@@ -1095,7 +1137,7 @@ export class CoarseGenerator {
             // Horizontal lines in Z direction
             const zStepPlane = Math.max(1, Math.floor(zPositions.length / 12));
             for (let k = 0; k < zPositions.length; k += zStepPlane) {
-                const z = -zPositions[k];
+                const z = -zPositions[k] * zScale;
                 addLine(
                     [xPositions[0] + xOffset, y, z],
                     [xPositions[xPositions.length - 1] + xOffset, y, z],
@@ -1120,7 +1162,7 @@ export class CoarseGenerator {
                 const y = yPositions[j] + yOffset;
                 addLine(
                     [x, y, 0],
-                    [x, y, -zPositions[zPositions.length - 1]],
+                    [x, y, -zPositions[zPositions.length - 1] * zScale],
                     [planeColor.r * planeOpacity, planeColor.g * planeOpacity, planeColor.b * planeOpacity]
                 );
             }
@@ -1128,7 +1170,7 @@ export class CoarseGenerator {
             // Horizontal lines in Z direction
             const zStepPlane = Math.max(1, Math.floor(zPositions.length / 12));
             for (let k = 0; k < zPositions.length; k += zStepPlane) {
-                const z = -zPositions[k];
+                const z = -zPositions[k] * zScale;
                 addLine(
                     [x, yPositions[0] + yOffset, z],
                     [x, yPositions[yPositions.length - 1] + yOffset, z],
@@ -1143,7 +1185,7 @@ export class CoarseGenerator {
         const maxY = yPositions[yPositions.length - 1] + yOffset;
         const minY = yPositions[0] + yOffset;
         const maxZ = 0;
-        const minZ = -zPositions[zPositions.length - 1];
+        const minZ = -zPositions[zPositions.length - 1] * zScale;
 
         const boxColor = colorPrimary;
         const box = [
