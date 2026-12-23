@@ -22,7 +22,7 @@
     </script>
 </head>
 
-<body>
+<body class="dashboard-page">
     <script src="/js/config/firebase-config.js"></script>
 
     <!-- Header -->
@@ -68,8 +68,10 @@
     <div class="main-content">
         <!-- Left Sidebar: Solutions List -->
         <div class="block-left">
-            <button id="create-solution-btn" class="btn">+ Новое решение</button>
-            <p id="solutions-list-placeholder">Загрузка решений...</p>
+            <div class="solutions-sidebar-header">
+                <button id="create-solution-btn" class="btn" type="button">+ Новое решение</button>
+                <p id="solutions-list-placeholder">Загрузка решений...</p>
+            </div>
 
             <div class="solutions-scroll-container">
                 <div id="solutions-list-container" class="solutions-list"></div>
@@ -118,11 +120,11 @@
                             <div class="controls-grid">
                                 <div class="control-group">
                                     <label>X ячейки</label>
-                                    <input type="number" id="grid-nx" value="44" min="10" max="100">
+                                    <input type="number" id="grid-nx" value="44" min="6" max="100">
                                 </div>
                                 <div class="control-group">
                                     <label>Y ячейки</label>
-                                    <input type="number" id="grid-ny" value="42" min="10" max="100">
+                                    <input type="number" id="grid-ny" value="42" min="6" max="100">
                                 </div>
                                 <div class="control-group">
                                     <label>Z ячейки</label>

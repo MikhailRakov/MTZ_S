@@ -72,6 +72,7 @@ jobs:
 
           echo "🚀 Запуск нового DEV контейнера..."
           docker run -d --name mtz-server-dev \
+            --add-host=host.docker.internal:host-gateway \
             -e RABBITMQ_URL=${{ secrets.RABBITMQ_URL }} \
             -e PORT=8081 \
             -e AWS_S3_ENDPOINT=${{ secrets.AWS_S3_ENDPOINT }} \

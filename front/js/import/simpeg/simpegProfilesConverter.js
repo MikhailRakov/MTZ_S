@@ -18,6 +18,9 @@
 // .npy parser
 // ---------------------------------------------------------------------------
 
+// Ячейка считается воздушной, если rho > 1e6 Ом·м (sigma < 1e-6 См/м).
+const AIR_SIGMA_CUT = 1e-6;
+
 /**
  * Разбор одного .npy-буфера.
  * @param {Uint8Array} buf
@@ -87,6 +90,58 @@ export function parseNpy(buf) {
 // ---------------------------------------------------------------------------
 // .npz structure
 // ---------------------------------------------------------------------------
+
+/**
+ * Приводит модель к порядку z сверху вниз (как ждут функции ниже).
+ *
+ * discretize.TensorMesh хранит ячейки снизу вверх: воздух находится в конце
+ * массива hz/sigma. Старые и ручные .npz могут быть уже сохранены сверху вниз.
+ * Определяем ориентацию по положению сплошных воздушных слоёв.
+ */
+function normalizeModelOrientation(model) {
+    if (!model) return model;
+
+    const { sigma, hx, hy, hz } = model;
+    const nX = hx.length;
+    const nY = hy.length;
+    const nZ = hz.length;
+    const layerSize = nX * nY;
+
+    const isAirLayer = (k) => {
+        const start = k * layerSize;
+        for (let idx = start; idx < start + layerSize; idx++) {
+            if (sigma[idx] >= AIR_SIGMA_CUT) return false;
+        }
+        return true;
+    };
+
+    let topAir = 0;
+    while (topAir < nZ && isAirLayer(topAir)) topAir++;
+
+    let bottomAir = 0;
+    while (bottomAir < nZ && isAirLayer(nZ - 1 - bottomAir)) bottomAir++;
+
+    // Воздух в конце массива — это стандартный порядок SimPEG снизу вверх.
+    if (bottomAir <= topAir) return model;
+
+    const reversedSigma = new Array(sigma.length);
+    for (let k = 0; k < nZ; k++) {
+        const sourceK = nZ - 1 - k;
+        for (let j = 0; j < nY; j++) {
+            for (let i = 0; i < nX; i++) {
+                const dst = i + j * nX + k * layerSize;
+                const src = i + j * nX + sourceK * layerSize;
+                reversedSigma[dst] = sigma[src];
+            }
+        }
+    }
+
+    return {
+        ...model,
+        sigma: reversedSigma,
+        hz: hz.slice().reverse(),
+    };
+}
 
 /**
  * Нормализация содержимого SimPEG .npz.
@@ -179,6 +234,7 @@ export function parseSimpegNpz(raw) {
             hz: hz.data,
             origin: meshOrigin ? meshOrigin.data : null,
         };
+        model = normalizeModelOrientation(model);
     }
 
     return {
@@ -530,16 +586,15 @@ export function buildCoarseFromSimpeg(npz) {
         throw new Error('В сетке .npz нет подповерхностных слоёв (весь объём — воздух)');
     }
 
-    // z сверху вниз: k = 0 .. nGround-1
-    // В .npz hz[0] = верхний слой (top-to-bottom), поэтому прямой порядок
-    // даёт Coarse.dat с тонкими слоями у поверхности и толстыми на глубине.
+    // z сверху вниз: воздушные слои уже отрезаны, начинаем с первого
+    // подземного слоя. После parseSimpegNpz порядок всегда top-to-bottom.
     const zCells = [];
-    for (let k = 0; k < nGround; k++) zCells.push(hz[k]);
+    for (let k = airLayers; k < nZ0; k++) zCells.push(hz[k]);
 
     // rho[kTop][j][i]; воздух/NaN/σ≤0 внутри земли → фоновое значение
     let backgroundFilled = 0;
     const grid = [];
-    for (let k = 0; k < nGround; k++) {
+    for (let k = airLayers; k < nZ0; k++) {
         const layer = [];
         for (let j = 0; j < nY0; j++) {
             const row = [];

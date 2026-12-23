@@ -11,6 +11,7 @@ package rabbitmq
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +23,11 @@ import (
 // reconnectPauses — ограниченный набор попыток переподключения внутри одного
 // вызова Channel(): HTTP-обработчики не должны висеть долго. Полноценный
 // повтор происходит при следующем обращении.
-var reconnectPauses = []time.Duration{0, time.Second, 2 * time.Second}
+var reconnectPauses = []time.Duration{0, 500 * time.Millisecond}
+
+// dialTimeout ограничивает TCP-подключение и AMQP handshake. Без него
+// недоступный брокер мог держать запросы /api/system/stats до 30 секунд.
+const dialTimeout = 3 * time.Second
 
 // Имена очередей (единый источник для сервера и потребителей).
 const (
@@ -41,6 +46,7 @@ type Manager struct {
 	queues []string
 	logger *logging.Logger
 
+	opMu sync.Mutex // сериализует RPC/публикацию на общем канале
 	mu   sync.Mutex
 	conn *amqp.Connection
 	ch   *amqp.Channel
@@ -49,7 +55,23 @@ type Manager struct {
 // NewManager создаёт менеджер. Соединение устанавливается лениво —
 // при первом вызове Channel(), поэтому старт сервера не зависит от брокера.
 func NewManager(url, queueName string, logger *logging.Logger) *Manager {
-	return &Manager{url: url, queues: []string{queueName}, logger: logger}
+	return &Manager{url: normalizeURL(url), queues: []string{queueName}, logger: logger}
+}
+
+// normalizeURL убирает пробелы/переводы строк и внешние кавычки.
+// GitHub Secrets часто заполняют строкой из .env вместе с кавычками
+// (RABBITMQ_URL="amqp://..."). В Docker они попадают в значение буквально,
+// и amqp.Dial получает уже некорректный URL вида "\"amqp://...\"".
+func normalizeURL(raw string) string {
+	v := strings.NewReplacer("\r", "", "\n", "").Replace(raw)
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 {
+		first, last := v[0], v[len(v)-1]
+		if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+			v = strings.TrimSpace(v[1 : len(v)-1])
+		}
+	}
+	return v
 }
 
 // AddQueue добавляет очередь к списку декларируемых при каждом
@@ -75,6 +97,42 @@ func (m *Manager) Channel() (*amqp.Channel, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.channelLocked()
+}
+
+// WithChannel выполняет операцию на общем канале строго последовательно.
+// AMQP-канал не поддерживает несколько одновременных RPC-вызовов: например,
+// два запроса /api/system/stats от разных браузеров не должны одновременно
+// выполнять QueueInspect на одном канале.
+//
+// При ошибке канал считается недействительным и пересоздаётся при следующем
+// обращении. Это безопаснее, чем повторно использовать канал после AMQP-
+// исключения.
+func (m *Manager) WithChannel(fn func(*amqp.Channel) error) error {
+	if fn == nil {
+		return fmt.Errorf("rabbitmq: operation is nil")
+	}
+
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	ch, err := m.Channel()
+	if err != nil {
+		return err
+	}
+	if err := fn(ch); err != nil {
+		m.mu.Lock()
+		if m.ch == ch {
+			m.teardownLocked()
+		}
+		m.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// channelLocked возвращает живой канал; вызывается с удержанием m.mu.
+func (m *Manager) channelLocked() (*amqp.Channel, error) {
 	if m.ch != nil && !m.ch.IsClosed() && m.conn != nil && !m.conn.IsClosed() {
 		return m.ch, nil
 	}
@@ -94,7 +152,11 @@ func (m *Manager) reconnectLocked() (*amqp.Channel, error) {
 		if pause > 0 {
 			time.Sleep(pause)
 		}
-		conn, err := amqp.Dial(m.url)
+		conn, err := amqp.DialConfig(m.url, amqp.Config{
+			Dial:      amqp.DefaultDial(dialTimeout),
+			Heartbeat: 10 * time.Second,
+			Locale:    "en_US",
+		})
 		if err != nil {
 			lastErr = err
 			m.logger.Errorf("[RABBIT] Dial attempt %d/%d failed: %v", i+1, len(reconnectPauses), err)
@@ -166,6 +228,9 @@ func (m *Manager) watchClose(conn *amqp.Connection) {
 
 // Close закрывает соединение при завершении работы приложения.
 func (m *Manager) Close() {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.teardownLocked()

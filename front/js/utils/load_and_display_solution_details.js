@@ -5,12 +5,12 @@ import {
     resetCoarseGenerator,
     useSolutionProfilesFile
 } from './dashboardCoarseIntegration.js';
-import { ResultViewer } from './resultViewer.js';
+import { showModelViewer } from './viewerModal.js';
+import { parseResultFile } from './resultViewer.js';
 import { displayReadySolution } from './readySolutionBlock.js';
 import { t, getLocale } from '../i18n/i18n.js';
 
 let currentIdToken = null;
-let resultViewerInstance = null;
 // Контейнер деталей текущего решения — для точечного обновления бейджа статуса
 let detailsContainerEl = null;
 // Таймер опроса статуса во время выполнения расчёта
@@ -412,108 +412,12 @@ function escapeHtml(text) {
 }
 
 async function show3DResultViewer(fileContent, fileName) {
-  const modal = document.createElement('div');
-  modal.className = 'file-viewer-modal result-viewer-modal-large';
-  modal.innerHTML = `
-    <div class="file-viewer-content result-viewer-content-large">
-      <div class="file-viewer-header">
-        <h3>3D Визуализация: ${fileName}</h3>
-        <button class="file-viewer-close">&times;</button>
-      </div>
-      <div class="file-viewer-body">
-        <div id="result-3d-container" style="width: 100%; height: 70vh; position: relative;"></div>
-        <div id="result-stats" style="margin-top: 16px; padding: 12px; background: var(--color-bg-secondary); border-radius: var(--radius-md);"></div>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(modal);
-
-  const container = modal.querySelector('#result-3d-container');
-  const statsDiv = modal.querySelector('#result-stats');
-
-  // Parse and visualize result
-  try {
-    if (resultViewerInstance) {
-      resultViewerInstance.dispose();
-    }
-
-    resultViewerInstance = new ResultViewer();
-    const modelData = resultViewerInstance.parseResultFile(fileContent);
-
-    // Display stats
-    const totalCells = modelData.nX * modelData.nY * modelData.nZ;
-    const xExtent = modelData.xCells.reduce((a, b) => a + b, 0);
-    const yExtent = modelData.yCells.reduce((a, b) => a + b, 0);
-    const zExtent = modelData.zCells.reduce((a, b) => a + b, 0);
-
-    const validRho = modelData.rhoValues.filter(v => v > 0);
-    const minRho = Math.min(...validRho);
-    const maxRho = Math.max(...validRho);
-    const avgRho = validRho.reduce((a, b) => a + b, 0) / validRho.length;
-
-    statsDiv.innerHTML = `
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; font-size: 0.9em;">
-        <div>
-          <div style="color: var(--color-text-tertiary);">Размер модели</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${modelData.nX} × ${modelData.nY} × ${modelData.nZ}</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Всего ячеек</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${totalCells.toLocaleString()}</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Область (X × Y)</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(xExtent).toLocaleString(getLocale())} × ${Math.round(yExtent).toLocaleString(getLocale())} м</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Глубина</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${Math.round(zExtent).toLocaleString(getLocale())} м</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Мин. сопротивление</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${minRho.toFixed(2)} Ω·м</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Макс. сопротивление</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${maxRho.toFixed(2)} Ω·м</div>
-        </div>
-        <div>
-          <div style="color: var(--color-text-tertiary);">Среднее</div>
-          <div style="color: var(--color-primary); font-weight: 600;">${avgRho.toFixed(2)} Ω·м</div>
-        </div>
-      </div>
-      <div style="margin-top: 12px; color: var(--color-text-tertiary); font-size: 0.85em;">
-        Используйте мышь для вращения, масштабирования и панорамирования модели
-      </div>
-    `;
-
-    // Initialize 3D visualization (async: lazy-loads Three.js)
-    await resultViewerInstance.init3DVisualization(container, modelData);
-
-  } catch (error) {
-    console.error('Error parsing result file:', error);
-    statsDiv.innerHTML = `<p style="color: var(--color-danger);">Ошибка при парсинге файла: ${error.message}</p>`;
-  }
-
-  modal.querySelector('.file-viewer-close').addEventListener('click', () => {
-    if (resultViewerInstance) {
-      resultViewerInstance.dispose();
-      resultViewerInstance = null;
-    }
-    document.body.removeChild(modal);
-  });
-
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) {
-      if (resultViewerInstance) {
-        resultViewerInstance.dispose();
-        resultViewerInstance = null;
-      }
-      document.body.removeChild(modal);
-    }
-  });
+  await showModelViewer(
+    () => parseResultFile(fileContent),
+    { title: `3D Визуализация: ${fileName}` }
+  );
 }
+
 export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutionDetailsPlaceholder, solutionDetailsContainer, fileUploadSection) {
 
     // Reset coarse generator state when switching solutions

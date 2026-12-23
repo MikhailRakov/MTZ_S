@@ -325,11 +325,21 @@ initCoarseGenerator();
     if (!widget || !consumersEl) return;
 
     const POLL_INTERVAL_MS = 10000; // обновляем каждые 10 секунд
-    let lastKnownCount = null;
+    const REQUEST_TIMEOUT_MS = 8000;
+    let requestInFlight = false;
 
     async function fetchQueueStats() {
+        if (requestInFlight) return;
+        requestInFlight = true;
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
         try {
-            const response = await fetch('/api/system/stats');
+            const response = await fetch('/api/system/stats', {
+                cache: 'no-store',
+                signal: controller.signal,
+            });
             // Даже при 503 сервер возвращает JSON { queue_ready: false } —
             // это «брокер временно недоступен» (offline), а не ошибка сервера
             const data = await response.json().catch(() => null);
@@ -338,13 +348,13 @@ initCoarseGenerator();
             }
 
             if (!data || !data.queue_ready) {
-                // Очередь недоступна
-                widget.classList.remove('queue-online');
-                widget.classList.add('queue-offline');
-                consumersEl.textContent = '0';
+                // Нет связи с RabbitMQ: количество серверов неизвестно,
+                // поэтому нельзя показывать ложный ноль.
+                widget.classList.remove('queue-online', 'queue-offline');
+                widget.classList.add('queue-error');
+                consumersEl.textContent = '—';
                 widget.title = 'Очередь расчётов недоступна';
                 if (pendingSection) pendingSection.style.display = 'none';
-                lastKnownCount = 0;
                 return;
             }
 
@@ -374,8 +384,6 @@ initCoarseGenerator();
                 }
             }
 
-            lastKnownCount = consumers;
-
         } catch (error) {
             console.warn('[QUEUE STATS] Failed to fetch:', error.message);
             widget.classList.remove('queue-online');
@@ -383,6 +391,9 @@ initCoarseGenerator();
             consumersEl.textContent = '—';
             widget.title = 'Не удалось получить данные очереди';
             if (pendingSection) pendingSection.style.display = 'none';
+        } finally {
+            clearTimeout(timeoutId);
+            requestInFlight = false;
         }
     }
 

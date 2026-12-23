@@ -48,6 +48,10 @@
     --spacing-xl: 32px;
     --spacing-2xl: 48px;
 
+    /* Fixed header layout */
+    --header-height: 70px;
+    --header-safe-top: env(safe-area-inset-top, 0px);
+
     /* Border Radius */
     --radius-sm: 3px;
     --radius-md: 5px;
@@ -156,13 +160,14 @@ a:hover {
     top: 0;
     left: 0;
     right: 0;
-    height: 70px;
+    height: calc(var(--header-height) + var(--header-safe-top));
     background-color: var(--color-bg-primary);
     border-bottom: 2px solid var(--color-primary);
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 var(--spacing-lg);
+    padding-top: var(--header-safe-top);
     z-index: var(--z-sticky);
     box-shadow: var(--shadow-md);
 }
@@ -328,9 +333,17 @@ a:hover {
 }
 
 /* === Main Content Layout === */
+/* Фиксированная шапка не участвует в потоке, поэтому компенсируем её
+   полную высоту (включая safe-area) отступом body, а не margin дочернего блока. */
+body.dashboard-page {
+    height: 100vh;
+    height: 100dvh;
+    padding-top: calc(var(--header-height) + var(--header-safe-top));
+}
+
 .main-content {
-    margin-top: 70px;
-    height: calc(100vh - 70px);
+    margin-top: 0;
+    height: 100%;
     display: flex;
     overflow: hidden;
 }
@@ -938,7 +951,9 @@ textarea:focus {
 
 @media (max-width: 768px) {
     .header {
-        padding: 0 var(--spacing-md);
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
 
     .header-title {
@@ -968,18 +983,19 @@ textarea:focus {
 
 @media (max-width: 480px) {
     :root {
+        --header-height: 60px;
         --text-base: 14px;
         --text-lg: 16px;
         --text-xl: 18px;
     }
 
     .header {
-        height: 60px;
+        height: calc(var(--header-height) + var(--header-safe-top));
     }
 
     .main-content {
-        margin-top: 60px;
-        height: calc(100vh - 60px);
+        margin-top: 0;
+        height: 100%;
     }
 
     .btn {
@@ -1018,9 +1034,9 @@ textarea:focus {
 
     /* Safe area insets for iPhone notch / home indicator */
     .header {
-        padding-top: max(var(--spacing-sm), env(safe-area-inset-top));
-        padding-left: max(var(--spacing-md), env(safe-area-inset-left));
-        padding-right: max(var(--spacing-md), env(safe-area-inset-right));
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
     .main-content {
         padding-bottom: env(safe-area-inset-bottom);
@@ -1683,17 +1699,31 @@ textarea:focus {
 
 .viewer-3d-wrap {
     position: relative;
-    flex: 1;
-    min-height: 0;
+    flex: 0 0 auto;
+    height: clamp(280px, 48vh, 520px);
+    min-height: 280px;
     min-width: 0;
+    overflow: hidden;
     background: #0a0a0f;
 }
 
+.viewer-3d-container,
 .vtr-3d-container {
     width: 100%;
     height: 100%;
-    min-height: 50vh;
+    min-height: 0;
     position: relative;
+    overflow: hidden;
+}
+
+/* General editing host внутри единого viewer modal */
+#model-viewer-edit-host:not(:empty) {
+    padding: var(--spacing-md) var(--spacing-lg) 0;
+    flex-shrink: 0;
+}
+
+#model-viewer-edit-host .volume-edit-toolbar {
+    margin-top: 0;
 }
 
 /* Stats вынесены под layout и тянутся на всю ширину */
@@ -1797,6 +1827,11 @@ textarea:focus {
     max-width: none;
 }
 
+.settings-section:has(.rho-transfer-chart) {
+    flex: 1 1 100%;
+    max-width: none;
+}
+
 /* Компактные секции (переключатель, кнопка сброса) не растягиваем */
 .settings-section:has(.settings-toggle),
 .settings-section:has(.viewer-reset-btn) {
@@ -1808,6 +1843,23 @@ textarea:focus {
     .settings-section {
         flex: 1 1 100%;
         max-width: none;
+    }
+
+    .result-viewer-modal--editing .viewer-3d-wrap {
+        height: clamp(220px, 34vh, 380px);
+        min-height: 220px;
+    }
+
+    /* На узком экране в Coarse-редакторе прокручиваем всё окно целиком:
+       вложенный скролл настроек скрывал диаграмму за панелью редактирования. */
+    .result-viewer-modal--editing .result-viewer-content-large {
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .result-viewer-modal--editing .result-viewer-layout {
+        flex: 0 0 auto;
+        overflow: visible;
     }
 }
 
@@ -1940,6 +1992,104 @@ textarea:focus {
     color: var(--color-text-secondary);
     font-variant-numeric: tabular-nums;
     margin-top: 2px;
+}
+
+/* === ParaView-подобный фильтр сопротивления (histogram + alpha transfer function) === */
+.rho-transfer-chart {
+    width: 100%;
+    min-height: 190px;
+    background: var(--color-bg-tertiary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+}
+
+.rho-transfer-svg {
+    display: block;
+    width: 100%;
+    height: 190px;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.rho-transfer-plot-bg {
+    fill: var(--color-bg-primary);
+}
+
+.rho-transfer-grid {
+    stroke: var(--color-border);
+    stroke-width: 1;
+    opacity: 0.65;
+    pointer-events: none;
+}
+
+.rho-transfer-axis {
+    stroke: var(--color-border-light);
+    stroke-width: 1;
+    pointer-events: none;
+}
+
+.rho-transfer-axis-label {
+    fill: var(--color-text-tertiary);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.rho-transfer-axis-title {
+    fill: var(--color-text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.rho-hist-bar {
+    opacity: 0.82;
+    cursor: ns-resize;
+    transition: opacity 0.12s ease;
+}
+
+.rho-hist-bar.is-hidden {
+    opacity: 0.2;
+}
+
+.rho-hist-bar:hover {
+    opacity: 1;
+}
+
+.rho-transfer-area {
+    fill: rgba(143, 178, 197, 0.13);
+    pointer-events: none;
+}
+
+.rho-transfer-line {
+    fill: none;
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.rho-transfer-point {
+    fill: var(--color-bg-primary);
+    stroke: var(--color-primary);
+    stroke-width: 2.5;
+    cursor: ns-resize;
+    outline: none;
+}
+
+.rho-transfer-point:hover,
+.rho-transfer-point:focus-visible {
+    fill: var(--color-primary);
+    stroke: var(--color-text-primary);
+}
+
+.rho-transfer-help {
+    color: var(--color-text-tertiary);
+    font-size: var(--text-xs);
+    line-height: 1.45;
 }
 
 /* Opacity slider — обычный одноползунковый, увеличенный */
@@ -2820,10 +2970,11 @@ code {
 
 /* Header and navigation */
 .header {
-    height: 70px;
+    height: calc(var(--header-height) + var(--header-safe-top));
     gap: var(--spacing-md);
     background-color: var(--color-bg-primary);
     border-bottom: 1px solid var(--color-border);
+    padding-top: var(--header-safe-top);
     box-shadow: none;
 }
 
@@ -2900,8 +3051,8 @@ code {
 
 /* Main workspace and solution list */
 .main-content {
-    margin-top: 70px;
-    height: calc(100vh - 70px);
+    margin-top: 0;
+    height: 100%;
 }
 
 .block-left {
@@ -3553,6 +3704,31 @@ select option {
     border-radius: var(--radius-md);
 }
 
+/* Кнопка создания решения закреплена над прокручиваемым списком
+   и не может быть сжата/вытеснена flex-раскладкой сайдбара. */
+.block-left {
+    flex-shrink: 0;
+}
+
+.block-left .solutions-sidebar-header {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 auto;
+    padding: var(--spacing-md) var(--spacing-md) 0;
+    background: var(--color-bg-primary);
+}
+
+.block-left .solutions-sidebar-header .btn {
+    flex-shrink: 0;
+    width: 100%;
+    margin: 0;
+}
+
+.block-left .solutions-sidebar-header #solutions-list-placeholder {
+    margin: var(--spacing-sm) 0 0;
+    padding: 0;
+}
+
 .mtz-lang-switch__btn {
     color: var(--color-text-secondary);
     border-radius: var(--radius-sm);
@@ -3585,7 +3761,9 @@ select option {
 @media (max-width: 768px) {
     .header {
         gap: var(--spacing-sm);
-        padding: 0 var(--spacing-md);
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
 
     .gif-container {
@@ -3710,9 +3888,15 @@ select option {
 }
 
 @media (max-width: 480px) {
+    :root {
+        --header-height: 60px;
+    }
+
     .header {
-        height: 60px;
-        padding: 0 10px;
+        height: calc(var(--header-height) + var(--header-safe-top));
+        padding-top: var(--header-safe-top);
+        padding-right: max(10px, env(safe-area-inset-right, 0px));
+        padding-left: max(10px, env(safe-area-inset-left, 0px));
     }
 
     .header-title {
@@ -3720,8 +3904,8 @@ select option {
     }
 
     .main-content {
-        margin-top: 60px;
-        height: calc(100vh - 60px);
+        margin-top: 0;
+        height: 100%;
     }
 
     .mtz-lang-switch__select {
@@ -3767,6 +3951,10 @@ select option {
         overflow: visible;
         color: #111;
         background: #fff;
+    }
+
+    body.dashboard-page {
+        padding-top: 0;
     }
 
     .main-content {

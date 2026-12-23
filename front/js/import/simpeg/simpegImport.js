@@ -1,6 +1,6 @@
 // Import UI: SimPEG .npz → Profiles.dat / Coarse.dat
 import { convertSimpegToProfiles, buildSimpegModelData, buildCoarseFromSimpeg } from './simpegProfilesConverter.js';
-import { showVolumeModal } from '../../utils/resultViewer.js';
+import { showVolumeModal } from '../../utils/volumeModal.js';
 import { showHint } from '../../utils/onboardingHints.js';
 import { t } from '../../i18n/i18n.js';
 

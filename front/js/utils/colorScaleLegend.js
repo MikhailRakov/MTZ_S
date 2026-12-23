@@ -5,6 +5,16 @@
 
 import { colormaps } from './colormaps.js';
 
+// Float32-округление log10(rho) раньше могло вывести граничную ячейку
+// (ровно minRho или maxRho) за пределы диапазона и сделать её прозрачной.
+// Допуск используется только для сравнения границ; он на много порядков
+// меньше шага лог-шкалы, поэтому не влияет на пользовательский фильтр.
+export const RHO_RANGE_EPSILON = 1e-9;
+
+export function isLogRhoInRange(logRho, logMin, logMax, epsilon = RHO_RANGE_EPSILON) {
+    return logRho >= logMin - epsilon && logRho <= logMax + epsilon;
+}
+
 /**
  * Форматирует значение сопротивления для подписей шкалы:
  * < 10 — два знака, 10..100 — один знак, 100..10000 — без дробной,
@@ -52,25 +62,35 @@ export function createLegend(containerElement, colorScale) {
  * счётчик видимых ячеек в текущем диапазоне.
  * @param {HTMLElement} legendEl
  * @param {{minRho:number, maxRho:number, paletteName:string}} colorScale
- * @param {Float32Array} logRho — log10(rho) каждой ячейки
+ * @param {Float64Array|Float32Array} logRho — log10(rho) каждой ячейки
  * @param {Uint8Array} valid — 1, если ячейка валидна
+ * @param {(logRho:number)=>number} [getAlpha] — дополнительная alpha-функция
+ *   (transfer function): ячейки с alpha <= 0 не считаются видимыми.
+ * @returns {{visible:number,total:number}|null}
  */
-export function updateLegend(legendEl, colorScale, logRho, valid) {
-    if (!legendEl || !colorScale) return;
+export function updateLegend(legendEl, colorScale, logRho, valid, getAlpha) {
+    if (!legendEl || !colorScale) return null;
     const { minRho, maxRho, paletteName } = colorScale;
 
     const bar = legendEl.querySelector('.color-scale-bar');
     if (bar) {
         // Градиент по выбранной палитре (17 опорных точек)
         const palette = colormaps[paletteName] || colormaps.jet;
-        const stops = [];
-        for (let i = 0; i <= 16; i++) {
-            const t = i / 16;
-            const [r, g, b] = palette(t);
-            const rr = Math.round(r * 255), gg = Math.round(g * 255), bb = Math.round(b * 255);
-            stops.push(`rgb(${rr},${gg},${bb}) ${(t * 100).toFixed(1)}%`);
+        const logMin = Math.log10(minRho);
+        const logMax = Math.log10(maxRho);
+        if (logMax <= logMin) {
+            const [r, g, b] = palette(0.5);
+            bar.style.background = `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+        } else {
+            const stops = [];
+            for (let i = 0; i <= 16; i++) {
+                const t = i / 16;
+                const [r, g, b] = palette(t);
+                const rr = Math.round(r * 255), gg = Math.round(g * 255), bb = Math.round(b * 255);
+                stops.push(`rgb(${rr},${gg},${bb}) ${(t * 100).toFixed(1)}%`);
+            }
+            bar.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
         }
-        bar.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
     }
 
     const minEl = legendEl.querySelector('.cs-min');
@@ -84,6 +104,7 @@ export function updateLegend(legendEl, colorScale, logRho, valid) {
     if (palEl) palEl.textContent = paletteName;
 
     // Сколько ячеек попадает в текущий диапазон
+    let stats = null;
     if (logRho && valid) {
         const logMin = Math.log10(minRho);
         const logMax = Math.log10(maxRho);
@@ -92,13 +113,17 @@ export function updateLegend(legendEl, colorScale, logRho, valid) {
         for (let i = 0; i < total; i++) {
             if (!valid[i]) continue;
             const lr = logRho[i];
-            if (lr >= logMin && lr <= logMax) visible++;
+            if (!isLogRhoInRange(lr, logMin, logMax)) continue;
+            if (getAlpha && !(getAlpha(lr) > RHO_RANGE_EPSILON)) continue;
+            visible++;
         }
+        stats = { visible, total };
         const visEl = legendEl.querySelector('.cs-visible');
         const totEl = legendEl.querySelector('.cs-total');
         if (visEl) visEl.textContent = visible.toLocaleString();
         if (totEl) totEl.textContent = total.toLocaleString();
     }
+    return stats;
 }
 
 /** Удаляет легенду из DOM. */

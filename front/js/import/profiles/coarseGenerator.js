@@ -7,8 +7,9 @@ import { createCoordinateAxes } from '../../utils/coordinateAxes.js';
 import { calculatePositions as sharedCalculatePositions } from '../../utils/gridUtils.js';
 
 // Defaults for the automatic grid size suggestion.
-// Horizontal cell size is derived from the station spacing, the model boundary
-// and bottom from the skin depth at the longest period: d = 503 * sqrt(rho * T).
+// Horizontal cell size is derived from the station spacing. The skin depth
+// d = 503 * sqrt(rho * T) is used only as an upper limit for side padding and
+// depth; the final model stays tied to the size of the survey network.
 export const GRID_DEFAULTS = {
     cellsPerSpacing: 1.5,      // core cell size = station spacing / this
     boundarySkin: 2.0,         // distance from the outermost station to the side boundary, in skin depths
@@ -18,7 +19,10 @@ export const GRID_DEFAULTS = {
     rhoBackground: 100,        // both the starting model value and the rho used for skin depth
     zSkinGrowth: 1.05,         // slow growth of the near-surface Z layers
     zRefineFactor: 0.5,        // fine Z layers reach 0.5 * skin depth at the shortest period
-    minCells: 10,
+    maxPaddingRatio: 0.5,      // side padding <= 0.5 * core zone on each side
+    maxDepthRatio: 0.75,       // model depth <= 0.75 * max station range
+    minCells: 6,
+    minZCells: 10,
     maxCells: 200,
     minCellSize: 200,          // sanity clamps for the target horizontal cell size, m
     maxCellSize: 200000,
@@ -179,8 +183,21 @@ export class CoarseGenerator {
         }
 
         const coreExtent = Math.max(range * o.padding, target);
+        // The skin depth can be much larger than the survey itself (e.g. at
+        // T = 1000 s). Keep side padding tied to the station network and use
+        // the skin-based boundary only as an upper physical limit.
+        const sideMarginLimit = Math.max(coreExtent * o.maxPaddingRatio, target);
+        const skinMargin = ctx.boundaryDistance;
+        const sideMargin = Math.min(skinMargin, sideMarginLimit);
+        if (skinMargin > sideMargin + 1) {
+            notes.push(
+                `${axisLabel}: боковая область ограничена до ${(sideMargin / 1000).toFixed(1)} км ` +
+                `(по скин-слою было бы ${(skinMargin / 1000).toFixed(1)} км)`
+            );
+        }
+
         const coreHalf = Math.max(1, Math.ceil(coreExtent / 2 / target));
-        const padHalf = Math.max(1, this.geometricCount(target, o.growthFactor, ctx.boundaryDistance, 1));
+        const padHalf = Math.max(1, this.geometricCount(target, o.growthFactor, sideMargin, 1));
 
         // Always even -> mirror-symmetric without a centre cell, like the reference file
         let nCells = 2 * (coreHalf + padHalf);
@@ -194,7 +211,11 @@ export class CoarseGenerator {
         }
         if (nCells < minEven) nCells = minEven;
 
-        return { spacing, spacingSource, target, coreExtent, coreHalf, padHalf, nCells };
+        return {
+            spacing, spacingSource, target, coreExtent, sideMargin,
+            coreHalf, padHalf, nCells,
+            skinMargin, sideMarginLimited: skinMargin > sideMargin + 1
+        };
     }
 
     // Derive the whole grid configuration from the data.
@@ -214,9 +235,9 @@ export class CoarseGenerator {
             notes.push('Периоды в Profiles.dat не найдены, скин-слой взят для T = 10…10000 с');
         }
 
-        const boundaryDistance = o.boundarySkin * skinMax;
-        const targetDepth = o.depthSkin * skinMax;
-        const ctx = { boundaryDistance, skinMin, skinMax };
+        const skinBoundaryDistance = o.boundarySkin * skinMax;
+        const skinTargetDepth = o.depthSkin * skinMax;
+        const ctx = { boundaryDistance: skinBoundaryDistance, skinMin, skinMax };
 
         // Horizontal axes - each one gets its own cell size, because the station
         // spacing differs per axis (the reference file has 30 km on X, 60 km on Y)
@@ -224,6 +245,27 @@ export class CoarseGenerator {
             profilesStats.xCoords, o, ctx, 'X (север)', notes);
         const ay = this.suggestAxis(profilesStats.yMin, profilesStats.yMax,
             profilesStats.yCoords, o, ctx, 'Y (восток)', notes);
+
+        // Depth is also bounded relative to the survey so that a small profile
+        // with several long-period samples does not turn into a huge box.
+        const horizontalRange = Math.max(
+            profilesStats.xRange || 0,
+            profilesStats.yRange || 0,
+            Math.max(profilesStats.xMax - profilesStats.xMin, 0),
+            Math.max(profilesStats.yMax - profilesStats.yMin, 0)
+        );
+        const depthLimit = Math.max(
+            horizontalRange * o.maxDepthRatio,
+            skinMin * 2,
+            Math.min(ax.target, ay.target)
+        );
+        const targetDepth = Math.min(skinTargetDepth, depthLimit);
+        if (skinTargetDepth > targetDepth + 1) {
+            notes.push(
+                `Z: глубина ограничена до ${(targetDepth / 1000).toFixed(1)} км ` +
+                `(по скин-слою было бы ${(skinTargetDepth / 1000).toFixed(1)} км)`
+            );
+        }
 
         // Vertical axis: fine near-surface layers resolve the shortest period,
         // deep layers grow until the model bottom reaches targetDepth
@@ -243,7 +285,7 @@ export class CoarseGenerator {
             notes.push(`Z: нужно ${nZ} слоёв, ограничено до ${o.maxCells}`);
             nZ = o.maxCells;
         }
-        nZ = Math.max(nZ, o.minCells);
+        nZ = Math.max(nZ, o.minZCells);
 
         const suggestion = {
             nX: ax.nCells,
@@ -262,12 +304,16 @@ export class CoarseGenerator {
             spacingY: ay.spacing,
             skinMin,
             skinMax,
-            boundaryDistance,
+            boundaryDistance: Math.max(ax.sideMargin, ay.sideMargin),
+            sideMarginX: ax.sideMargin,
+            sideMarginY: ay.sideMargin,
             targetDepth,
             nCoreHalfX: ax.coreHalf,
             nPadHalfX: ax.padHalf,
             nCoreHalfY: ay.coreHalf,
             nPadHalfY: ay.padHalf,
+            coreExtentX: ax.coreExtent,
+            coreExtentY: ay.coreExtent,
             notes
         };
 
@@ -275,7 +321,8 @@ export class CoarseGenerator {
             `| ячейка X ${(ax.target / 1000).toFixed(1)} км (шаг ${(ax.spacing / 1000).toFixed(1)} км)`,
             `| ячейка Y ${(ay.target / 1000).toFixed(1)} км (шаг ${(ay.spacing / 1000).toFixed(1)} км)`,
             `| δ(T_min) ${(skinMin / 1000).toFixed(1)} км, δ(T_max) ${(skinMax / 1000).toFixed(1)} км`,
-            `| граница ${(boundaryDistance / 1000).toFixed(0)} км, дно ${(targetDepth / 1000).toFixed(0)} км`);
+            `| боковой отступ X=${(ax.sideMargin / 1000).toFixed(1)} км, Y=${(ay.sideMargin / 1000).toFixed(1)} км`,
+            `| дно ${(targetDepth / 1000).toFixed(1)} км`);
 
         return suggestion;
     }
@@ -285,39 +332,80 @@ export class CoarseGenerator {
     // exactly symmetric: uniform "core" cells cover the station area, geometric
     // padding grows towards the model boundary. Symmetry is what keeps the core zone
     // centred on the station area once the origin is placed at centre - extent / 2.
-    // `minCellSize` is the target core cell size; it is only reached if the cell
-    // budget allows it (at most half of the cells per side go into the core).
-    generateXYCells(min, max, nCells, padding = 1.3, growthFactor = 1.2, minCellSize = 30000) {
+    // `minCellSize` is the target core cell size. The model extent is fixed by
+    // `coreExtent` and `sideMargin`; extra cells refine the grid inside that
+    // extent instead of making the model larger.
+    generateXYCells(
+        min,
+        max,
+        nCells,
+        padding = 1.3,
+        growthFactor = 1.2,
+        minCellSize = 30000,
+        sideMargin = null
+    ) {
+        if (!(nCells > 0)) return [];
+
         const stationRange = Math.max(max - min, minCellSize);
 
         // Fine (core) zone: station area plus a margin on each side
         const coreExtent = stationRange * Math.max(padding, 1.0);
+        const resolvedSideMargin = Number.isFinite(sideMargin) && sideMargin >= 0
+            ? sideMargin
+            : Math.max(minCellSize, coreExtent * GRID_DEFAULTS.maxPaddingRatio);
 
-        if (nCells <= 2) {
-            return new Array(nCells).fill(coreExtent / nCells);
+        if (nCells === 1) {
+            return [coreExtent + 2 * resolvedSideMargin];
         }
 
         // Cells per side; for an odd nCells one extra core cell sits exactly in the middle
         const nHalf = Math.floor(nCells / 2);
         const nCentre = nCells % 2;
 
-        // Core cells per side - never more than half of them, so padding always exists
-        const nCoreHalf = Math.min(
-            Math.max(1, Math.ceil(coreExtent / 2 / minCellSize)),
-            Math.max(1, Math.floor(nHalf * 0.5))
-        );
-        const nPaddingHalf = nHalf - nCoreHalf;
+        const neededCoreHalf = Math.max(1, Math.ceil(coreExtent / 2 / minCellSize));
+        const neededPadHalf = resolvedSideMargin > 0
+            ? Math.max(1, this.geometricCount(minCellSize, growthFactor, resolvedSideMargin, 1))
+            : 0;
+
+        let nCoreHalf;
+        let nPaddingHalf;
+        if (nHalf <= 1) {
+            nCoreHalf = nHalf;
+            nPaddingHalf = 0;
+        } else if (neededCoreHalf + neededPadHalf <= nHalf) {
+            // Keep exactly the padding needed for the requested side margin;
+            // any extra cells are spent on a finer core resolution.
+            nPaddingHalf = neededPadHalf;
+            nCoreHalf = nHalf - nPaddingHalf;
+        } else {
+            // Not enough cells: reserve one padding cell per side and cover
+            // the core with the remaining cells (with larger core cells).
+            nCoreHalf = nHalf - 1;
+            nPaddingHalf = 1;
+        }
+
         const coreSize = coreExtent / (2 * nCoreHalf + nCentre);
 
-        // One half of the grid, from the centre towards the boundary
-        const half = [];
-        for (let i = 0; i < nCoreHalf; i++) {
-            half.push(coreSize);
-        }
-        let size = coreSize;
-        for (let i = 0; i < nPaddingHalf; i++) {
-            size *= growthFactor;
-            half.push(size);
+        // One half of the grid, from the centre towards the boundary.
+        const half = new Array(nCoreHalf).fill(coreSize);
+        if (nPaddingHalf > 0) {
+            const g = growthFactor > 1 ? growthFactor : 1;
+            const weights = [];
+            let weight = 1;
+            let weightSum = 0;
+            for (let i = 0; i < nPaddingHalf; i++) {
+                weight *= g;
+                weights.push(weight);
+                weightSum += weight;
+            }
+
+            // Normalize the padding so its total is exactly sideMargin. This
+            // prevents extra padding layers from exponentially inflating the box.
+            const rawPaddingLength = coreSize * weightSum;
+            const paddingScale = rawPaddingLength > 0
+                ? resolvedSideMargin / rawPaddingLength
+                : 0;
+            for (const w of weights) half.push(coreSize * w * paddingScale);
         }
 
         // Mirror: boundary -> centre | [centre cell] | centre -> boundary
@@ -326,10 +414,12 @@ export class CoarseGenerator {
         cells.push(...half);
 
         const total = cells.reduce((a, b) => a + b, 0);
+        const actualSideMargin = half.slice(nCoreHalf).reduce((a, b) => a + b, 0);
         console.log(`[GRID GEN] stations: ${(stationRange / 1000).toFixed(1)} km, ` +
             `cells: ${cells.length}/${nCells}, ` +
             `core: ${2 * nCoreHalf + nCentre} x ${coreSize.toFixed(0)} m = ${(coreExtent / 1000).toFixed(1)} km, ` +
-            `padding: ${nPaddingHalf} per side, total: ${(total / 1000).toFixed(1)} km`);
+            `padding: ${nPaddingHalf} per side = ${(actualSideMargin / 1000).toFixed(1)} km, ` +
+            `total: ${(total / 1000).toFixed(1)} km`);
 
         return cells;
     }
@@ -337,29 +427,61 @@ export class CoarseGenerator {
     // Generate Z cells based on skin depth at highest frequency
     // For MT: skin depth δ = 503 * sqrt(ρ / f) meters
     // Требуется 3-5 ячеек на скин-слой
-    generateZCells(nZ, firstLayer = 500, growthFactor = 1.15, maxPeriod = 10000) {
+    generateZCells(
+        nZ,
+        firstLayer = 500,
+        growthFactor = 1.15,
+        maxPeriod = 10000,
+        nSkinLayers = null,
+        targetDepth = null
+    ) {
         const cells = [];
+        if (!(nZ > 0)) return cells;
 
         // First layers (near surface) - for high frequency skin depth
         // Assuming ρ ≈ 100 Ω·m, f_max = 1/T_min
         // At T=10s, δ ≈ 503 * sqrt(100/0.1) ≈ 15900m
         // First cell should be ~500m for good resolution at high frequencies
 
-        let currentSize = firstLayer;
+        let currentSize = firstLayer > 0 ? firstLayer : 500;
 
-        // First few layers with slower growth (skin layer resolution)
-        const nSkinLayers = Math.min(Math.floor(nZ * 0.2), 10);
+        // First few layers with slower growth (skin layer resolution).
+        // When the suggestion is available, use its exact nSkinZ count;
+        // otherwise keep the historical 20% / max 10 rule.
+        const skinCount = Number.isFinite(nSkinLayers)
+            ? Math.min(nZ, Math.max(0, Math.round(nSkinLayers)))
+            : Math.min(Math.floor(nZ * 0.2), 10);
         const skinGrowth = 1.05; // Slower growth in skin layer
 
-        for (let i = 0; i < nSkinLayers; i++) {
+        for (let i = 0; i < skinCount; i++) {
             cells.push(currentSize);
             currentSize *= skinGrowth;
         }
 
-        // Deeper layers with faster geometric progression
-        for (let i = nSkinLayers; i < nZ; i++) {
-            cells.push(currentSize);
-            currentSize *= growthFactor;
+        const nDeep = nZ - skinCount;
+        if (nDeep <= 0) return cells;
+
+        // Deeper layers with faster geometric progression. If targetDepth is
+        // known, normalize the deep part to end at exactly that depth.
+        const g = growthFactor > 1 ? growthFactor : 1;
+        const weights = [];
+        let weight = 1;
+        let weightSum = 0;
+        for (let i = 0; i < nDeep; i++) {
+            weights.push(weight);
+            weightSum += weight;
+            weight *= g;
+        }
+
+        const fineDepth = cells.reduce((a, b) => a + b, 0);
+        const rawDeepLength = currentSize * weightSum;
+        let deepScale = 1;
+        if (Number.isFinite(targetDepth) && targetDepth > 0) {
+            const remaining = Math.max(targetDepth - fineDepth, currentSize);
+            deepScale = rawDeepLength > 0 ? remaining / rawDeepLength : 1;
+        }
+        for (const w of weights) {
+            cells.push(currentSize * w * deepScale);
         }
 
         return cells;
@@ -444,34 +566,63 @@ export class CoarseGenerator {
             );
         }
 
+        // The UI only stores nX/nY/nZ and zFirstLayer. Recompute the
+        // recommendation here so generation uses the same target cell sizes,
+        // side margins, skin-layer count and depth target that were suggested.
+        const suggestion = this.suggestGridConfig(profilesStats);
+        const cellSizeX = config.cellSizeX ?? suggestion.cellSizeX;
+        const cellSizeY = config.cellSizeY ?? suggestion.cellSizeY;
+        const sideMarginX = config.sideMarginX ?? suggestion.sideMarginX;
+        const sideMarginY = config.sideMarginY ?? suggestion.sideMarginY;
+        const padding = config.padding ?? suggestion.padding;
+        const growthFactor = config.growthFactor ?? suggestion.growthFactor;
+        const zFirstLayer = config.zFirstLayer ?? suggestion.zFirstLayer;
+        const zGrowthFactor = config.zGrowthFactor ?? suggestion.growthFactor;
+        const nSkinZ = config.nSkinZ ?? suggestion.nSkinZ;
+        const targetDepth = config.targetDepth ?? suggestion.targetDepth;
+
+        config.cellSizeX = cellSizeX;
+        config.cellSizeY = cellSizeY;
+        config.sideMarginX = sideMarginX;
+        config.sideMarginY = sideMarginY;
+        config.zFirstLayer = zFirstLayer;
+        config.nSkinZ = nSkinZ;
+        config.targetDepth = targetDepth;
+
         const xCells = this.generateXYCells(
             profilesStats.xMin,
             profilesStats.xMax,
             config.nX,
-            config.padding,
-            config.growthFactor,
-            config.minCellSize
+            padding,
+            growthFactor,
+            cellSizeX,
+            sideMarginX
         );
 
         const yCells = this.generateXYCells(
             profilesStats.yMin,
             profilesStats.yMax,
             config.nY,
-            config.padding,
-            config.growthFactor,
-            config.minCellSize
+            padding,
+            growthFactor,
+            cellSizeY,
+            sideMarginY
         );
 
         const zCells = this.generateZCells(
             config.nZ,
-            config.zFirstLayer,
-            config.zGrowthFactor
+            zFirstLayer,
+            zGrowthFactor,
+            10000,
+            nSkinZ,
+            targetDepth
         );
 
         // Calculate origin (bottom-left corner of grid)
         // Grid extends beyond station area due to padding
         const xExtent = xCells.reduce((a, b) => a + b, 0);
         const yExtent = yCells.reduce((a, b) => a + b, 0);
+        const zExtent = zCells.reduce((a, b) => a + b, 0);
 
         // Center of station area
         const centerX = (profilesStats.xMin + profilesStats.xMax) / 2;
@@ -500,7 +651,7 @@ export class CoarseGenerator {
 
         console.log(`[COARSE GENERATOR] Grid origin: X=${config.originX.toFixed(2)}, Y=${config.originY.toFixed(2)}, Z=${config.originZ.toFixed(2)}`);
         console.log(`[COARSE GENERATOR] Station center: X=${centerX.toFixed(2)}, Y=${centerY.toFixed(2)}`);
-        console.log(`[COARSE GENERATOR] Grid extent: X=${xExtent.toFixed(2)}, Y=${yExtent.toFixed(2)}`);
+        console.log(`[COARSE GENERATOR] Grid extent: X=${xExtent.toFixed(2)}, Y=${yExtent.toFixed(2)}, Z=${zExtent.toFixed(2)}`);
 
         // Плоский массив удельных сопротивлений всех ячеек (порядок: z -> y -> x,
         // idx = z*nY*nX + y*nX + x). Инициализируется фоновым значением;

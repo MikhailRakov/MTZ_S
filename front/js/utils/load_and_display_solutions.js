@@ -54,9 +54,7 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                 <input type="search" class="solutions-search-input" placeholder="Поиск по названию..."
                        aria-label="Поиск решений" autocomplete="off">
             </div>
-            <div class="solutions-scroll-container">
-                <div class="solutions-list" id="solutions-list-inner"></div>
-            </div>
+            <div class="solutions-list" id="solutions-list-inner"></div>
             ${hasMore ? `<button type="button" class="btn btn-secondary solutions-load-more-btn" style="width:100%;margin-top:var(--spacing-sm);min-height:44px;">
                 Загрузить ещё (${allSolutions.length - PAGE_SIZE} из ${allSolutions.length})
             </button>` : ''}
@@ -184,11 +182,6 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                     loadMoreBtn.remove();
                 }
             });
-        }
-
-        const newCreateBtn = solutionsListContainer.querySelector('#create-solution-btn');
-        if (newCreateBtn) {
-            newCreateBtn.addEventListener('click', openCreateSolutionModal);
         }
 
         // Если детали еще не отображены, показываем placeholder
