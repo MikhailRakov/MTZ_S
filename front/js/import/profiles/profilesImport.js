@@ -201,7 +201,6 @@ export function initProfilesImport() {
                 padding: 1.2,
                 growthFactor: 1.15,
                 zGrowthFactor: 1.15,
-                minCellSize: 30000,
                 defaultRho: 100
             };
 
