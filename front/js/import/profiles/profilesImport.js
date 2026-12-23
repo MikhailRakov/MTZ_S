@@ -1,6 +1,6 @@
 // Import UI: Profiles.dat + Coarse-генератор
 import { CoarseGenerator } from './coarseGenerator.js';
-import { showVolumeModal } from '../../utils/resultViewer.js';
+import { showVolumeModal } from '../../utils/volumeModal.js';
 import { t, getLocale } from '../../i18n/i18n.js';
 
 let generatorInstance = null;

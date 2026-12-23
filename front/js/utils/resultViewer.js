@@ -15,7 +15,61 @@ import { createCoordinateAxes, disposeCoordinateAxes } from './coordinateAxes.js
 import { loadThree } from './threeLoader.js';
 import { buildWireframe } from './wireframeBuilder.js';
 import { calculatePositions as sharedCalculatePositions } from './gridUtils.js';
-import { createLegend, updateLegend, removeLegend, formatRho } from './colorScaleLegend.js';
+import { createLegend, updateLegend, removeLegend, formatRho, isLogRhoInRange } from './colorScaleLegend.js';
+
+// Парсит текстовый результат AP3DMT в формат модели ResultViewer.
+export function parseResultFile(fileContent) {
+    const lines = fileContent.split('\n');
+    let lineIndex = 0;
+
+    while (lineIndex < lines.length && !lines[lineIndex].trim().match(/^\d+\s+\d+\s+\d+/)) {
+        lineIndex++;
+    }
+    if (lineIndex >= lines.length) {
+        throw new Error('Invalid file format: grid dimensions not found');
+    }
+
+    const dimParts = lines[lineIndex].trim().split(/\s+/);
+    const nX = parseInt(dimParts[0]);
+    const nY = parseInt(dimParts[1]);
+    const nZ = parseInt(dimParts[2]);
+    lineIndex++;
+
+    const xCells = [];
+    while (xCells.length < nX && lineIndex < lines.length) {
+        const parts = lines[lineIndex].trim().split(/\s+/);
+        xCells.push(...parts.map(v => parseFloat(v)));
+        lineIndex++;
+    }
+    const yCells = [];
+    while (yCells.length < nY && lineIndex < lines.length) {
+        const parts = lines[lineIndex].trim().split(/\s+/);
+        yCells.push(...parts.map(v => parseFloat(v)));
+        lineIndex++;
+    }
+    const zCells = [];
+    while (zCells.length < nZ && lineIndex < lines.length) {
+        const parts = lines[lineIndex].trim().split(/\s+/);
+        zCells.push(...parts.map(v => parseFloat(v)));
+        lineIndex++;
+    }
+
+    const rhoValues = [];
+    while (rhoValues.length < nX * nY * nZ && lineIndex < lines.length) {
+        const line = lines[lineIndex].trim();
+        if (!line || line.startsWith('#')) { lineIndex++; continue; }
+        const parts = line.split(/\s+/);
+        for (const part of parts) {
+            if (part) {
+                const value = parseFloat(part);
+                if (!isNaN(value)) rhoValues.push(value);
+            }
+        }
+        lineIndex++;
+    }
+
+    return { nX, nY, nZ, xCells, yCells, zCells, rhoValues };
+}
 
 export class ResultViewer {
     constructor() {
@@ -106,62 +160,13 @@ export class ResultViewer {
 
     // === Парсинг (оставлен для совместимости с coarse-интеграцией) ===
     parseResultFile(fileContent) {
-        const lines = fileContent.split('\n');
-        let lineIndex = 0;
-
-        while (lineIndex < lines.length && !lines[lineIndex].trim().match(/^\d+\s+\d+\s+\d+/)) {
-            lineIndex++;
-        }
-        if (lineIndex >= lines.length) {
-            throw new Error('Invalid file format: grid dimensions not found');
-        }
-
-        const dimParts = lines[lineIndex].trim().split(/\s+/);
-        const nX = parseInt(dimParts[0]);
-        const nY = parseInt(dimParts[1]);
-        const nZ = parseInt(dimParts[2]);
-        lineIndex++;
-
-        const xCells = [];
-        while (xCells.length < nX && lineIndex < lines.length) {
-            const parts = lines[lineIndex].trim().split(/\s+/);
-            xCells.push(...parts.map(v => parseFloat(v)));
-            lineIndex++;
-        }
-        const yCells = [];
-        while (yCells.length < nY && lineIndex < lines.length) {
-            const parts = lines[lineIndex].trim().split(/\s+/);
-            yCells.push(...parts.map(v => parseFloat(v)));
-            lineIndex++;
-        }
-        const zCells = [];
-        while (zCells.length < nZ && lineIndex < lines.length) {
-            const parts = lines[lineIndex].trim().split(/\s+/);
-            zCells.push(...parts.map(v => parseFloat(v)));
-            lineIndex++;
-        }
-
-        const rhoValues = [];
-        while (rhoValues.length < nX * nY * nZ && lineIndex < lines.length) {
-            const line = lines[lineIndex].trim();
-            if (!line || line.startsWith('#')) { lineIndex++; continue; }
-            const parts = line.split(/\s+/);
-            for (const part of parts) {
-                if (part) {
-                    const value = parseFloat(part);
-                    if (!isNaN(value)) rhoValues.push(value);
-                }
-            }
-            lineIndex++;
-        }
-
-        return { nX, nY, nZ, xCells, yCells, zCells, rhoValues };
+        return parseResultFile(fileContent);
     }
 
     // === Инициализация 3D-сцены ===
     async init3DVisualization(containerElement, modelData) {
-        if (!modelData || !Array.isArray(modelData.rhoValues)) {
-            throw new Error('modelData.rhoValues отсутствует или не массив — обновите страницу (Ctrl+Shift+R), возможно браузер использует кэш старых модулей');
+        if (!modelData || !modelData.rhoValues || typeof modelData.rhoValues.length !== 'number') {
+            throw new Error('modelData.rhoValues отсутствует или имеет неверный формат — обновите страницу (Ctrl+Shift+R), возможно браузер использует кэш старых модулей');
         }
 
         // Ленивая загрузка Three.js (~600 KB загружается только здесь)
@@ -271,7 +276,9 @@ export class ResultViewer {
 
         this._cellCenters = new Float32Array(total * 3);
         this._cellSizes = new Float32Array(total * 3);
-        this._logRho = new Float32Array(total);
+        // Float64 (а не Float32): log10(minRho) в Float32 может округлиться
+        // вверх/вниз и вытолкнуть граничную ячейку из диапазона.
+        this._logRho = new Float64Array(total);
         this._valid = new Uint8Array(total);
 
         let dataMin = Infinity;
@@ -401,7 +408,7 @@ export class ResultViewer {
             this._nXY > 0 &&
             ((idx / this._nXY) | 0) !== this.layerFilter;
 
-        if (!valid || layerHidden || logR < logMin || logR > logMax) {
+        if (!valid || layerHidden || !isLogRhoInRange(logR, logMin, logMax)) {
             // Скрытая ячейка — scale 0
             this._tmpMatrix.makeScale(0, 0, 0);
         } else {
@@ -431,7 +438,9 @@ export class ResultViewer {
     // Меняет cutoff-диапазон и пересчитывает матрицы (скрытые ячейки = scale 0).
     setRange(minRho, maxRho) {
         if (!this.colorScale) return; // сцена ещё не инициализирована
-        if (!(minRho > 0) || !(maxRho > 0) || minRho >= maxRho) return;
+        // Разрешаем и minRho === maxRho: модель/фильтр могут содержать
+        // единственное сопротивление, и такие ячейки должны быть видны.
+        if (!(minRho > 0) || !(maxRho > 0) || minRho > maxRho) return;
         this.settings.minRho = minRho;
         this.settings.maxRho = maxRho;
         this.colorScale.minRho = minRho;
@@ -766,7 +775,7 @@ export class ResultViewer {
         const logR = this._logRho[idx];
         const logMin = Math.log10(this.settings.minRho);
         const logMax = Math.log10(this.settings.maxRho);
-        return logR >= logMin && logR <= logMax;
+        return isLogRhoInRange(logR, logMin, logMax);
     }
 
     // Все ячейки вертикальной колонки (все Z) для данного плоского индекса
@@ -1101,6 +1110,4 @@ export class ResultViewer {
     }
 }
 
-// showVolumeModal вынесен в ./volumeModal.js
-export { showVolumeModal } from './volumeModal.js';
 
