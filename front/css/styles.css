@@ -2289,10 +2289,18 @@ textarea:focus {
 
 .queue-stats-pending {
     display: flex;
-    align-items: center;
-    gap: var(--spacing-xs);
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
     padding-left: var(--spacing-sm);
     border-left: 1px solid var(--color-border);
+}
+
+.queue-stats-pending-main {
+    display: flex;
+    align-items: baseline;
+    gap: var(--spacing-xs);
 }
 
 .queue-stats-pending-label {
@@ -2306,6 +2314,38 @@ textarea:focus {
     color: var(--color-warning);
 }
 
+.queue-stats-breakdown {
+    font-size: 10px;
+    line-height: 1.1;
+    color: var(--color-text-tertiary);
+    white-space: nowrap;
+}
+
+.queue-stats-user {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1px;
+    padding-left: var(--spacing-sm);
+    border-left: 1px solid var(--color-border);
+}
+
+.queue-stats-user-label {
+    font-size: 10px;
+    line-height: 1.1;
+    color: var(--color-text-tertiary);
+    white-space: nowrap;
+}
+
+.queue-stats-user-value {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--color-primary);
+    white-space: nowrap;
+}
+
 /* Responsive: hide label on small screens */
 @media (max-width: 768px) {
     .queue-stats-widget {
@@ -2314,7 +2354,9 @@ textarea:focus {
     .queue-stats-label {
         display: none;
     }
-    .queue-stats-pending {
+    .queue-stats-breakdown,
+    .queue-stats-pending-label,
+    .queue-stats-user-label {
         display: none;
     }
 }
@@ -3789,7 +3831,9 @@ select option {
         padding: 3px 7px;
     }
 
-    .queue-stats-pending {
+    .queue-stats-breakdown,
+    .queue-stats-pending-label,
+    .queue-stats-user-label {
         display: none;
     }
 

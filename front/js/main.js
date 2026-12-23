@@ -4,7 +4,7 @@ import { updateProfileUI } from './utils/update_profile_ui.js';
 import { openCreateSolutionModal, closeCreateSolutionModal, showCreateSolutionError, hideCreateSolutionError } from './utils/solution_modal_handler.js'
 import { handleFileUpload } from './utils/upload_file_form.js'
 import { initCoarseGenerator } from './utils/dashboardCoarseIntegration.js';
-import { setCurrentToken } from './utils/currentToken.js';
+import { getCurrentToken, setCurrentToken } from './utils/currentToken.js';
 import { t } from './i18n/i18n.js';
 export { currentIDToken}
 
@@ -315,18 +315,63 @@ window.requestDownload = async function(s3Key) {
 // Initialize Coarse Generator (вкладки Profiles / SimPEG)
 initCoarseGenerator();
 
-// === Queue Stats Widget (active consumers from RabbitMQ) ===
+// === Queue Stats Widget (RabbitMQ counts + user's queue position) ===
 (function initQueueStatsWidget() {
     const widget = document.getElementById('queue-stats-widget');
     const consumersEl = document.getElementById('queue-stats-consumers');
     const pendingEl = document.getElementById('queue-stats-pending');
-    const pendingSection = document.getElementById('queue-stats-pending-section');
+    const breakdownEl = document.getElementById('queue-stats-breakdown');
+    const userSection = document.getElementById('queue-stats-user-section');
+    const userLabel = document.getElementById('queue-stats-user-label');
+    const userValue = document.getElementById('queue-stats-user-value');
 
     if (!widget || !consumersEl) return;
 
     const POLL_INTERVAL_MS = 10000; // обновляем каждые 10 секунд
     const REQUEST_TIMEOUT_MS = 8000;
     let requestInFlight = false;
+
+    function hideUserTask() {
+        if (userSection) userSection.style.display = 'none';
+    }
+
+    function renderUserTask(task) {
+        if (!userSection || !userLabel || !userValue || !task) {
+            hideUserTask();
+            return;
+        }
+
+        const status = String(task.status || '').toLowerCase();
+        let label = 'Ваша задача:';
+        let value = 'активна';
+
+        if (status === 'queued' || status === 'pending') {
+            label = 'Ваша позиция:';
+            const position = Number(task.position || 1);
+            const queueLength = Number(task.queue_length || 0);
+            value = queueLength > 0
+                ? `${position} из ${queueLength}`
+                : 'в очереди';
+        } else if (status === 'processing' || status === 'running') {
+            value = 'выполняется';
+        }
+
+        userLabel.textContent = label;
+        userValue.textContent = value;
+        userSection.style.display = 'flex';
+        userSection.title = task.solution_id
+            ? `Задача решения ${task.solution_id} · очередь ${task.queue || '—'}`
+            : '';
+    }
+
+    function renderOffline() {
+        widget.classList.remove('queue-online', 'queue-offline');
+        widget.classList.add('queue-error');
+        consumersEl.textContent = '—';
+        if (pendingEl) pendingEl.textContent = '—';
+        if (breakdownEl) breakdownEl.textContent = '';
+        hideUserTask();
+    }
 
     async function fetchQueueStats() {
         if (requestInFlight) return;
@@ -336,9 +381,14 @@ initCoarseGenerator();
         const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
         try {
+            const token = getCurrentToken();
+            const headers = {};
+            if (token) headers.Authorization = `Bearer ${token}`;
+
             const response = await fetch('/api/system/stats', {
                 cache: 'no-store',
                 signal: controller.signal,
+                headers,
             });
             // Даже при 503 сервер возвращает JSON { queue_ready: false } —
             // это «брокер временно недоступен» (offline), а не ошибка сервера
@@ -350,47 +400,46 @@ initCoarseGenerator();
             if (!data || !data.queue_ready) {
                 // Нет связи с RabbitMQ: количество серверов неизвестно,
                 // поэтому нельзя показывать ложный ноль.
-                widget.classList.remove('queue-online', 'queue-offline');
-                widget.classList.add('queue-error');
-                consumersEl.textContent = '—';
                 widget.title = 'Очередь расчётов недоступна';
-                if (pendingSection) pendingSection.style.display = 'none';
+                renderOffline();
                 return;
             }
 
-            const consumers = data.active_consumers || 0;
-            const pending = data.messages_pending || 0;
+            const queues = data.queues || {};
+            const calculation = queues.calculation_tasks || {
+                messages_pending: data.messages_pending || 0,
+                active_consumers: data.active_consumers || 0,
+            };
+            const phoenix = queues.phoenix_conversion_tasks || {
+                messages_pending: 0,
+                active_consumers: 0,
+            };
+            const consumers = Number(data.active_consumers ?? calculation.active_consumers ?? 0);
+            const calcPending = Number(calculation.messages_pending || 0);
+            const phoenixPending = Number(phoenix.messages_pending || 0);
+            const totalPending = Number(data.total_messages_pending ?? (calcPending + phoenixPending));
 
             // Обновляем количество консьюмеров
             consumersEl.textContent = consumers;
+            if (pendingEl) pendingEl.textContent = totalPending;
+            if (breakdownEl) {
+                breakdownEl.textContent = `расчёт ${calcPending} · Phoenix ${phoenixPending}`;
+            }
 
             // Обновляем состояние виджета
             widget.classList.remove('queue-offline', 'queue-error');
             if (consumers > 0) {
                 widget.classList.add('queue-online');
-                widget.title = `Активных серверов расчёта: ${consumers}`;
             } else {
                 widget.classList.add('queue-offline');
-                widget.title = 'Нет активных серверов расчёта';
             }
-
-            // Показываем количество задач в очереди, если они есть
-            if (pendingSection && pendingEl) {
-                if (pending > 0) {
-                    pendingSection.style.display = 'flex';
-                    pendingEl.textContent = pending;
-                } else {
-                    pendingSection.style.display = 'none';
-                }
-            }
+            widget.title = `Расчёт: ${calcPending} задач, ${consumers} серверов · Phoenix: ${phoenixPending} задач`;
+            renderUserTask(data.user_task);
 
         } catch (error) {
             console.warn('[QUEUE STATS] Failed to fetch:', error.message);
-            widget.classList.remove('queue-online');
-            widget.classList.add('queue-error');
-            consumersEl.textContent = '—';
             widget.title = 'Не удалось получить данные очереди';
-            if (pendingSection) pendingSection.style.display = 'none';
+            renderOffline();
         } finally {
             clearTimeout(timeoutId);
             requestInFlight = false;

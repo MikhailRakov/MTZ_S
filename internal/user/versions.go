@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"3dmtzinversionservice/internal/rabbitmq"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/julienschmidt/httprouter"
@@ -194,6 +196,10 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 		return
 	}
 
+	if h.rejectIfUserHasActiveTask(w, r, uid) {
+		return
+	}
+
 	inputKey, inputName, err := h.findSolutionInput(r.Context(), uid, solutionID)
 	if err != nil {
 		h.logger.Errorf("Rerun: input archive not found for solution %s: %v", solutionID, err)
@@ -203,10 +209,9 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	}
 
 	timestamp := time.Now().Unix()
-	taskID, err := h.CreateTask(r.Context(), uid, solutionID, inputKey, timestamp)
+	taskID, err := h.CreateTaskWithQueue(r.Context(), uid, solutionID, inputKey, rabbitmq.QueueCalculation, timestamp)
 	if err != nil {
-		h.logger.Errorf("Rerun: failed to create task for solution %s: %v", solutionID, err)
-		http.Error(w, "Internal server error: failed to create task", http.StatusInternalServerError)
+		h.writeCreateTaskError(w, uid, err)
 		return
 	}
 
@@ -215,7 +220,9 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	// status.json, когда подберёт задачу.
 	if serr := h.writeQueuedStatus(r.Context(), uid, solutionID, taskID); serr != nil {
 		h.logger.Errorf("Rerun: failed to write queued status for %s: %v", solutionID, serr)
-		// Не фатально: потребитель опубликует свой статус сам
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
+		http.Error(w, "Failed to write queued status", http.StatusInternalServerError)
+		return
 	}
 
 	message := map[string]interface{}{
@@ -229,12 +236,14 @@ func (h *handler) RerunSolution(w http.ResponseWriter, r *http.Request, ps httpr
 	body, err := json.Marshal(message)
 	if err != nil {
 		h.logger.Errorf("Rerun: failed to marshal queue message: %v", err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	if err := h.publishTask(r.Context(), body); err != nil {
 		h.logger.Errorf("Rerun: failed to publish task for solution %s: %v", solutionID, err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
 		// Отмечаем статус упавшим, чтобы интерфейс не завис на «в очереди»
 		// В status.json (его читает клиент) не пишем детали ошибки брокера —
 		// только общий текст; подробности остаются в логах сервера.

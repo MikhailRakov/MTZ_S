@@ -114,7 +114,7 @@ function setupRerunButton(solutionId, idToken) {
                 let msg = `HTTP ${res.status}`;
                 try {
                     const errData = await res.json();
-                    if (errData.error) msg = errData.error;
+                    if (errData.message || errData.error) msg = errData.message || errData.error;
                 } catch (_) { /* тело не JSON — оставляем HTTP-код */ }
                 throw new Error(msg);
             }
