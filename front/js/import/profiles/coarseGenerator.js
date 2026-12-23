@@ -15,14 +15,16 @@ export const GRID_DEFAULTS = {
     boundarySkin: 2.0,         // distance from the outermost station to the side boundary, in skin depths
     depthSkin: 2.5,            // model bottom, in skin depths at the longest period
     padding: 1.2,              // core zone = station extent * this (kept internal, not in the UI)
-    growthFactor: 1.15,        // geometric growth of padding cells and deep Z layers
+    growthFactor: 1.15,        // geometric growth of horizontal padding cells
     rhoBackground: 100,        // both the starting model value and the rho used for skin depth
-    zSkinGrowth: 1.05,         // slow growth of the near-surface Z layers
-    zRefineFactor: 0.5,        // fine Z layers reach 0.5 * skin depth at the shortest period
+    zLayerGrowth: 1.08,        // gentle growth used to size the Z column for targetDepth
+    zFirstSkinFraction: 0.1,   // first Z layer ~ 0.1 * skin depth at the shortest period
+    zMinAverageFraction: 0.1,  // thinnest Z layer >= 10% of the average layer thickness
     maxPaddingRatio: 0.5,      // side padding <= 0.5 * core zone on each side
     maxDepthRatio: 0.75,       // model depth <= 0.75 * max station range
     minCells: 6,
     minZCells: 10,
+    maxZCells: 100,
     maxCells: 200,
     minCellSize: 200,          // sanity clamps for the target horizontal cell size, m
     maxCellSize: 200000,
@@ -267,25 +269,38 @@ export class CoarseGenerator {
             );
         }
 
-        // Vertical axis: fine near-surface layers resolve the shortest period,
-        // deep layers grow until the model bottom reaches targetDepth
-        const zFirstLayer = clamp(Math.round(skinMin / 30 / 10) * 10, 20, 2000);
-        const nSkinZ = Math.min(20,
-            Math.max(1, this.geometricCount(zFirstLayer, o.zSkinGrowth, o.zRefineFactor * skinMin, 0)));
-        const fineDepth = this.geometricSum(zFirstLayer, o.zSkinGrowth, nSkinZ, 0);
-
-        // generateZCells keeps multiplying by zSkinGrowth once more before switching,
-        // so the first deep layer starts here:
-        const deepStart = zFirstLayer * Math.pow(o.zSkinGrowth, nSkinZ);
-        const nDeepZ = this.geometricCount(deepStart, o.growthFactor,
-            Math.max(0, targetDepth - fineDepth), 0);
-
-        let nZ = nSkinZ + nDeepZ;
-        if (nZ > o.maxCells) {
-            notes.push(`Z: нужно ${nZ} слоёв, ограничено до ${o.maxCells}`);
-            nZ = o.maxCells;
+        // Vertical axis: smooth thickness ramp (see generateZCells). The first
+        // layer resolves the shortest-period skin depth; the rest grows by an
+        // equal absolute increment, so there is no sharp refinement near the
+        // surface and no huge jump at depth. nZ is sized with a gentle growth
+        // factor so the ramp covers targetDepth with a moderate aspect ratio.
+        const zFirstRaw = clamp(
+            Math.round((skinMin * o.zFirstSkinFraction) / 10) * 10, 20, 2000
+        );
+        const maxZ = Math.min(o.maxCells, o.maxZCells ?? o.maxCells);
+        let zFirstLayer = zFirstRaw;
+        let nZ = o.minZCells;
+        let nZNeeded = 0;
+        for (let iter = 0; iter < 8; iter++) {
+            nZNeeded = this.geometricCount(zFirstLayer, o.zLayerGrowth, targetDepth, 0);
+            nZ = clamp(nZNeeded, o.minZCells, maxZ);
+            // Do not let the first layer be thinner than zMinAverageFraction of
+            // the average layer: the whole column stays reasonably even.
+            const balancedFirst = Math.ceil(
+                (targetDepth / nZ) * o.zMinAverageFraction / 10
+            ) * 10;
+            if (!(balancedFirst > zFirstLayer)) break;
+            zFirstLayer = balancedFirst;
         }
-        nZ = Math.max(nZ, o.minZCells);
+        if (nZNeeded > maxZ) {
+            notes.push(`Z: нужно ${nZNeeded} слоёв, ограничено до ${maxZ}`);
+        }
+        if (zFirstLayer > zFirstRaw + 0.5) {
+            notes.push(
+                `Z: первый слой увеличен с ${zFirstRaw} до ${zFirstLayer} м ` +
+                `для равномерной раскладки слоёв`
+            );
+        }
 
         const suggestion = {
             nX: ax.nCells,
@@ -294,7 +309,6 @@ export class CoarseGenerator {
             cellSizeX: ax.target,
             cellSizeY: ay.target,
             zFirstLayer,
-            nSkinZ,
             growthFactor: o.growthFactor,
             rhoBackground: o.rhoBackground,
             boundarySkin: o.boundarySkin,
@@ -322,7 +336,7 @@ export class CoarseGenerator {
             `| ячейка Y ${(ay.target / 1000).toFixed(1)} км (шаг ${(ay.spacing / 1000).toFixed(1)} км)`,
             `| δ(T_min) ${(skinMin / 1000).toFixed(1)} км, δ(T_max) ${(skinMax / 1000).toFixed(1)} км`,
             `| боковой отступ X=${(ax.sideMargin / 1000).toFixed(1)} км, Y=${(ay.sideMargin / 1000).toFixed(1)} км`,
-            `| дно ${(targetDepth / 1000).toFixed(1)} км`);
+            `| дно ${(targetDepth / 1000).toFixed(1)} км, первый Z слой ${zFirstLayer} м`);
 
         return suggestion;
     }
@@ -424,9 +438,20 @@ export class CoarseGenerator {
         return cells;
     }
 
-    // Generate Z cells based on skin depth at highest frequency
-    // For MT: skin depth δ = 503 * sqrt(ρ / f) meters
-    // Требуется 3-5 ячеек на скин-слой
+    // Generate Z cells as a smooth, even thickness ramp from the first layer
+    // down to the model bottom.
+    //
+    // Earlier versions used two geometric runs (slow growth near the surface,
+    // fast growth at depth) normalized to targetDepth. That concentrated the
+    // resolution at the surface and inflated the bottom layers to many times
+    // the average thickness (e.g. 20 m at the top and ~3 km at the bottom for
+    // a 22.5 km model). Now the thickness increases by the same absolute
+    // increment from layer to layer:
+    //   h_i = h0 + (hMax - h0) * i / (nZ - 1),  hMax = 2 * (targetDepth / nZ) - h0
+    // so the deepest layer is at most ~2x the average layer thickness. The
+    // first layer is never thinner than zMinAverageFraction of the average.
+    // The sum of all layers is exactly targetDepth regardless of nZ.
+    // (maxPeriod / nSkinLayers are kept in the signature for compatibility.)
     generateZCells(
         nZ,
         firstLayer = 500,
@@ -435,55 +460,30 @@ export class CoarseGenerator {
         nSkinLayers = null,
         targetDepth = null
     ) {
-        const cells = [];
-        if (!(nZ > 0)) return cells;
+        const count = Math.round(nZ);
+        if (!(count > 0)) return [];
+        const requestedFirst = firstLayer > 0 ? firstLayer : 500;
 
-        // First layers (near surface) - for high frequency skin depth
-        // Assuming ρ ≈ 100 Ω·m, f_max = 1/T_min
-        // At T=10s, δ ≈ 503 * sqrt(100/0.1) ≈ 15900m
-        // First cell should be ~500m for good resolution at high frequencies
-
-        let currentSize = firstLayer > 0 ? firstLayer : 500;
-
-        // First few layers with slower growth (skin layer resolution).
-        // When the suggestion is available, use its exact nSkinZ count;
-        // otherwise keep the historical 20% / max 10 rule.
-        const skinCount = Number.isFinite(nSkinLayers)
-            ? Math.min(nZ, Math.max(0, Math.round(nSkinLayers)))
-            : Math.min(Math.floor(nZ * 0.2), 10);
-        const skinGrowth = 1.05; // Slower growth in skin layer
-
-        for (let i = 0; i < skinCount; i++) {
-            cells.push(currentSize);
-            currentSize *= skinGrowth;
-        }
-
-        const nDeep = nZ - skinCount;
-        if (nDeep <= 0) return cells;
-
-        // Deeper layers with faster geometric progression. If targetDepth is
-        // known, normalize the deep part to end at exactly that depth.
+        // Without an explicit depth fall back to the legacy geometric extent so
+        // direct callers keep the same total depth.
         const g = growthFactor > 1 ? growthFactor : 1;
-        const weights = [];
-        let weight = 1;
-        let weightSum = 0;
-        for (let i = 0; i < nDeep; i++) {
-            weights.push(weight);
-            weightSum += weight;
-            weight *= g;
-        }
+        const depth = Number.isFinite(targetDepth) && targetDepth > 0
+            ? targetDepth
+            : this.geometricSum(requestedFirst, g, count, 0);
+        if (!(depth > 0)) return [];
+        if (count === 1) return [depth];
 
-        const fineDepth = cells.reduce((a, b) => a + b, 0);
-        const rawDeepLength = currentSize * weightSum;
-        let deepScale = 1;
-        if (Number.isFinite(targetDepth) && targetDepth > 0) {
-            const remaining = Math.max(targetDepth - fineDepth, currentSize);
-            deepScale = rawDeepLength > 0 ? remaining / rawDeepLength : 1;
-        }
-        for (const w of weights) {
-            cells.push(currentSize * w * deepScale);
-        }
+        const average = depth / count;
+        const first = Math.min(
+            average,
+            Math.max(requestedFirst, average * GRID_DEFAULTS.zMinAverageFraction)
+        );
+        const step = (2 * (average - first)) / (count - 1);
 
+        const cells = new Array(count);
+        for (let i = 0; i < count; i++) {
+            cells[i] = i === count - 1 ? 2 * average - first : first + step * i;
+        }
         return cells;
     }
 
@@ -578,7 +578,6 @@ export class CoarseGenerator {
         const growthFactor = config.growthFactor ?? suggestion.growthFactor;
         const zFirstLayer = config.zFirstLayer ?? suggestion.zFirstLayer;
         const zGrowthFactor = config.zGrowthFactor ?? suggestion.growthFactor;
-        const nSkinZ = config.nSkinZ ?? suggestion.nSkinZ;
         const targetDepth = config.targetDepth ?? suggestion.targetDepth;
 
         config.cellSizeX = cellSizeX;
@@ -586,7 +585,6 @@ export class CoarseGenerator {
         config.sideMarginX = sideMarginX;
         config.sideMarginY = sideMarginY;
         config.zFirstLayer = zFirstLayer;
-        config.nSkinZ = nSkinZ;
         config.targetDepth = targetDepth;
 
         const xCells = this.generateXYCells(
@@ -614,7 +612,7 @@ export class CoarseGenerator {
             zFirstLayer,
             zGrowthFactor,
             10000,
-            nSkinZ,
+            null,
             targetDepth
         );
 
@@ -652,6 +650,8 @@ export class CoarseGenerator {
         console.log(`[COARSE GENERATOR] Grid origin: X=${config.originX.toFixed(2)}, Y=${config.originY.toFixed(2)}, Z=${config.originZ.toFixed(2)}`);
         console.log(`[COARSE GENERATOR] Station center: X=${centerX.toFixed(2)}, Y=${centerY.toFixed(2)}`);
         console.log(`[COARSE GENERATOR] Grid extent: X=${xExtent.toFixed(2)}, Y=${yExtent.toFixed(2)}, Z=${zExtent.toFixed(2)}`);
+        console.log(`[COARSE GENERATOR] Z layers: ${zCells.length}, first ${zCells[0].toFixed(1)} m, ` +
+            `last ${zCells[zCells.length - 1].toFixed(1)} m (avg ${(zExtent / zCells.length).toFixed(1)} m)`);
 
         // Плоский массив удельных сопротивлений всех ячеек (порядок: z -> y -> x,
         // idx = z*nY*nX + y*nX + x). Инициализируется фоновым значением;

@@ -201,7 +201,6 @@ export function initProfilesImport() {
                 zFirstLayer: parseFloat(document.getElementById('grid-z-first').value),
                 padding: 1.2,
                 growthFactor: 1.15,
-                zGrowthFactor: 1.15,
                 defaultRho: 100
             };
 
@@ -261,7 +260,7 @@ export function initProfilesImport() {
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Первый Z слой</div>
-                            <div class="stat-value">${config.zFirstLayer} м</div>
+                            <div class="stat-value">${Math.round(coarseData.zCells[0]).toLocaleString(getLocale())} м</div>
                         </div>
                     `;
 
