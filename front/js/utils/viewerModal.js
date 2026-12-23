@@ -62,10 +62,6 @@ export async function showModelViewer(modelOrLoader, options = {}) {
                     <div class="viewer-3d-container" id="model-viewer-3d-container"></div>
                 </div>
                 <aside class="viewer-settings-panel" id="model-viewer-settings">
-                    <div class="settings-section">
-                        <label class="settings-label" for="settings-colormap">Цветовая палитра</label>
-                        <select class="viewer-select" id="settings-colormap"></select>
-                    </div>
                     <div class="settings-section settings-section--transfer">
                         <div class="settings-label-row">
                             <span class="settings-label">Фильтр сопротивления (Ω·м)</span>
@@ -75,6 +71,10 @@ export async function showModelViewer(modelOrLoader, options = {}) {
                         <div class="rho-transfer-help">
                             Столбики — распределение ρ. Тяните линию, точку или столбик вниз до 0, чтобы скрыть это сопротивление; двойной клик по точке удаляет её.
                         </div>
+                    </div>
+                    <div class="settings-section">
+                        <label class="settings-label" for="settings-colormap">Цветовая палитра</label>
+                        <select class="viewer-select" id="settings-colormap"></select>
                     </div>
                     <div class="settings-section">
                         <div class="settings-label-row">
@@ -353,7 +353,7 @@ function buildEditingToolbarHtml(modelData, defaultRho = 100) {
             </div>
             <div class="edit-row">
                 <span class="edit-group-label">Фильтр ρ</span>
-                <span class="edit-range-hint">Настраивается кривой alpha(ρ) в панели над моделью</span>
+                <span class="edit-range-hint">Настраивается кривой alpha(ρ) в панели под моделью</span>
                 <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-range-reset" title="Сбросить фильтр и показать весь диапазон сопротивлений">Показать весь диапазон</button>
             </div>
             <div class="edit-row">

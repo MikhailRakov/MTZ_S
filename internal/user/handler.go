@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"3dmtzinversionservice/internal/handlers" // Убедитесь, что путь правильный
@@ -57,6 +58,21 @@ type handler struct {
 	authClient  *auth.Client  // Добавляем зависимость от Auth Client
 	rabbit      *rabbitmq.Manager
 	s3Client    *s3.Client
+
+	queueStatsMu sync.Mutex
+	queueStats   *queueStatsSnapshot
+}
+
+// queueStatsTTL — сколько живёт снимок статистики очереди. Дашборд
+// опрашивает /api/system/stats раз в 10 секунд из каждой открытой вкладки;
+// короткий кэш склеивает одновременные запросы в один QueueDeclarePassive
+// и не даёт пачке вкладок конкурировать за переподключение к брокеру.
+const queueStatsTTL = 2 * time.Second
+
+type queueStatsSnapshot struct {
+	queue amqp.Queue
+	err   error
+	at    time.Time
 }
 
 // NewHandler создает новый экземпляр handler.
@@ -855,25 +871,23 @@ func (h *handler) publishTask(ctx context.Context, body []byte) error {
 func (h *handler) publishToQueue(ctx context.Context, body []byte, queue string) error {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		ch, err := h.rabbit.Channel()
-		if err != nil {
-			return err
-		}
-		pubCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = ch.PublishWithContext(
-			pubCtx,
-			"",
-			queue, // routing key (имя очереди)
-			false, // mandatory
-			false, // immediate
-			amqp.Publishing{
-				ContentType: "application/json",
-				Body:        body,
-				// Очередь durable, но без persistent-флага сообщения теряются
-				// при перезапуске брокера — задача исчезла бы без следа
-				DeliveryMode: amqp.Persistent,
-			})
-		cancel()
+		err := h.rabbit.WithChannel(func(ch *amqp.Channel) error {
+			pubCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return ch.PublishWithContext(
+				pubCtx,
+				"",
+				queue, // routing key (имя очереди)
+				false, // mandatory
+				false, // immediate
+				amqp.Publishing{
+					ContentType: "application/json",
+					Body:        body,
+					// Очередь durable, но без persistent-флага сообщения теряются
+					// при перезапуске брокера — задача исчезла бы без следа
+					DeliveryMode: amqp.Persistent,
+				})
+		})
 		if err == nil {
 			return nil
 		}
@@ -888,11 +902,19 @@ func (h *handler) publishToQueue(ctx context.Context, body []byte, queue string)
 func (h *handler) inspectQueue() (amqp.Queue, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		ch, err := h.rabbit.Channel()
-		if err != nil {
-			return amqp.Queue{}, err
-		}
-		q, err := ch.QueueInspect(rabbitmq.QueueCalculation)
+		var q amqp.Queue
+		err := h.rabbit.WithChannel(func(ch *amqp.Channel) error {
+			var err error
+			q, err = ch.QueueDeclarePassive(
+				rabbitmq.QueueCalculation,
+				true,  // durable — как у реальной очереди
+				false, // autoDelete
+				false, // exclusive
+				false, // noWait
+				nil,
+			)
+			return err
+		})
 		if err == nil {
 			return q, nil
 		}
@@ -901,9 +923,29 @@ func (h *handler) inspectQueue() (amqp.Queue, error) {
 	return amqp.Queue{}, lastErr
 }
 
+// inspectQueueCached отдаёт кратковременный снимок статистики очереди.
+// Мьютекс удерживается на время запроса к брокеру, поэтому одновременные
+// опросы из нескольких браузеров ждут один результат, а не запускают
+// параллельные QueueDeclarePassive / переподключения.
+func (h *handler) inspectQueueCached() (amqp.Queue, error) {
+	h.queueStatsMu.Lock()
+	defer h.queueStatsMu.Unlock()
+
+	if h.queueStats != nil && time.Since(h.queueStats.at) < queueStatsTTL {
+		return h.queueStats.queue, h.queueStats.err
+	}
+
+	q, err := h.inspectQueue()
+	h.queueStats = &queueStatsSnapshot{queue: q, err: err, at: time.Now()}
+	return q, err
+}
+
 // GetQueueStats возвращает статистику очереди RabbitMQ (количество активных консьюмеров)
 func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Expires", "0")
 
 	if h.rabbit == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -915,7 +957,7 @@ func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httpro
 		return
 	}
 
-	queue, err := h.inspectQueue()
+	queue, err := h.inspectQueueCached()
 	if err != nil {
 		h.logger.Errorf("Failed to inspect RabbitMQ queue: %v", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
