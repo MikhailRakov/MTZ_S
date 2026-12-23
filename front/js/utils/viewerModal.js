@@ -329,15 +329,27 @@ function buildEditingToolbarHtml(modelData, defaultRho = 100) {
                     <input type="number" id="volume-edit-rho" min="0.01" step="any" value="${defaultRho}">
                     <span class="edit-unit">Ом·м</span>
                 </label>
-                <label class="edit-check"><input type="checkbox" id="volume-edit-column"> вся колонка Z</label>
+                <label class="edit-check settings-toggle" title="Применять кисть/выделение ко всей колонке по Z">
+                    <input type="checkbox" id="volume-edit-column">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span>вся колонка Z</span>
+                </label>
             </div>
             <div class="edit-row">
                 <span class="edit-group-label">Слой Z</span>
-                <label class="edit-check" title="Показывать и редактировать только выбранный слой; остальные скрыты и некликабельны"><input type="checkbox" id="volume-edit-layer-on"> только этот слой</label>
+                <label class="edit-check settings-toggle" title="Показывать и редактировать только выбранный слой; остальные скрыты и некликабельны">
+                    <input type="checkbox" id="volume-edit-layer-on">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span>только этот слой</span>
+                </label>
                 <input type="range" class="edit-layer-slider" id="volume-edit-layer" min="0" max="${Math.max(0, modelData.nZ - 1)}" step="1" value="0" title="Номер слоя: 0 — верхний (у поверхности)">
                 <span class="edit-layer-info" id="volume-edit-layer-info">—</span>
                 <span class="edit-sep"></span>
-                <label class="edit-check" title="Линии границ ячеек всей модели"><input type="checkbox" id="volume-edit-grid"> показать сетку</label>
+                <label class="edit-check settings-toggle" title="Линии границ ячеек всей модели">
+                    <input type="checkbox" id="volume-edit-grid">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span>показать сетку</span>
+                </label>
             </div>
             <div class="edit-row">
                 <span class="edit-group-label">Фильтр ρ</span>

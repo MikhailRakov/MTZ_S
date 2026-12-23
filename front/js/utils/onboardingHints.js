@@ -35,8 +35,10 @@ export function showHint(id, target, text, opts = {}) {
     hint.innerHTML = `
         <div class="${HINT_CLASS}__text">${text}</div>
         <button type="button" class="${HINT_CLASS}__close" aria-label="Закрыть">&times;</button>
-        <label class="${HINT_CLASS}__dismiss">
-            <input type="checkbox" checked> Больше не показывать
+        <label class="${HINT_CLASS}__dismiss settings-toggle">
+            <input type="checkbox" checked>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span>Больше не показывать</span>
         </label>
     `;
 
