@@ -20,6 +20,7 @@ export function closeModelViewer() {
     if (!activeViewer) return;
     const current = activeViewer;
     activeViewer = null;
+    current.disposed = true;
 
     try {
         if (current.viewer) current.viewer.dispose();
@@ -127,6 +128,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         modal,
         viewer: null,
         disposed: false,
+        syncEditorRange: null,
     };
     activeViewer = state;
 
@@ -189,23 +191,32 @@ export async function showModelViewer(modelOrLoader, options = {}) {
             return [Math.log10(lo), Math.log10(hi)];
         };
 
-        const updateRangeFromSlider = () => {
+        const renderTopRange = (vMin, vMax) => {
             if (!viewer.colorScale) return;
             const [logLo, logHi] = rangeBounds();
             const span = (logHi - logLo) || 1;
-            let vMin = parseInt(rangeMinInput.value, 10);
-            let vMax = parseInt(rangeMaxInput.value, 10);
-            if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
 
             const minRho = Math.pow(10, logLo + (vMin / 10000) * span);
             const maxRho = Math.pow(10, logLo + (vMax / 10000) * span);
-            viewer.setRange(Math.min(minRho, maxRho), Math.max(minRho, maxRho));
 
+            rangeMinInput.value = vMin;
+            rangeMaxInput.value = vMax;
             rangeFill.style.left = `${vMin / 100}%`;
             rangeFill.style.width = `${(vMax - vMin) / 100}%`;
             rangeMinLabel.textContent = formatRho(minRho);
             rangeMaxLabel.textContent = formatRho(maxRho);
             rangeHint.textContent = `${formatRho(minRho)} … ${formatRho(maxRho)} Ω·м`;
+            return [minRho, maxRho];
+        };
+
+        const applyRangeFromSlider = () => {
+            if (!viewer.colorScale) return;
+            let vMin = parseInt(rangeMinInput.value, 10);
+            let vMax = parseInt(rangeMaxInput.value, 10);
+            if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
+            const [minRho, maxRho] = renderTopRange(vMin, vMax);
+            viewer.setRange(minRho, maxRho);
+            state.syncEditorRange?.();
         };
 
         const syncRangeFromViewer = () => {
@@ -223,9 +234,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
             let vMin = toSlider(viewer.settings.minRho);
             let vMax = toSlider(viewer.settings.maxRho);
             if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-            rangeMinInput.value = vMin;
-            rangeMaxInput.value = vMax;
-            updateRangeFromSlider();
+            renderTopRange(vMin, vMax);
         };
 
         const resetSettingsUI = () => {
@@ -234,6 +243,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
             opacityHint.textContent = `${opacityInput.value}%`;
             wireframeInput.checked = viewer.settings.wireframe;
             syncRangeFromViewer();
+            state.syncEditorRange?.();
         };
 
         const updateStats = () => {
@@ -243,8 +253,8 @@ export async function showModelViewer(modelOrLoader, options = {}) {
         colormapSelect.addEventListener('change', () => {
             viewer.setColormap(colormapSelect.value);
         });
-        rangeMinInput.addEventListener('input', updateRangeFromSlider);
-        rangeMaxInput.addEventListener('input', updateRangeFromSlider);
+        rangeMinInput.addEventListener('input', applyRangeFromSlider);
+        rangeMaxInput.addEventListener('input', applyRangeFromSlider);
         opacityInput.addEventListener('input', () => {
             const alpha = parseInt(opacityInput.value, 10) / 100;
             viewer.setOpacity(alpha);
@@ -263,16 +273,24 @@ export async function showModelViewer(modelOrLoader, options = {}) {
 
         if (editing) {
             editHost.innerHTML = buildEditingToolbarHtml(modelData, editing.defaultRho > 0 ? editing.defaultRho : 100);
-            setupEditingPanel(viewer, modal, editing, modelData, {
+            state.syncEditorRange = setupEditingPanel(viewer, modal, editing, modelData, {
                 onChanged: () => {
                     updateStats();
                     syncRangeFromViewer();
+                    state.syncEditorRange?.();
                 },
+                onRangeChanged: syncRangeFromViewer,
             });
         }
     } catch (error) {
         if (state.disposed) return;
         console.error('[MODEL VIEWER] Ошибка открытия 3D-вьювера:', error);
+        try {
+            if (state.viewer) state.viewer.dispose();
+        } catch (disposeError) {
+            console.warn('[MODEL VIEWER] dispose after init error failed:', disposeError);
+        }
+        state.viewer = null;
         container.innerHTML = '';
         statsDiv.innerHTML = `<p style="color: var(--color-danger);">Ошибка отображения: ${escapeHtml(error.message || String(error))}</p>`;
     }
@@ -419,7 +437,7 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
     const countEl = modal.querySelector('#volume-edit-count');
     const hoverEl = modal.querySelector('#volume-edit-hover');
     const applyBtn = modal.querySelector('#volume-edit-apply');
-    if (!rhoInput || !countEl || !hoverEl || !applyBtn) return;
+    if (!rhoInput || !countEl || !hoverEl || !applyBtn) return null;
     rhoInput.value = defaultRho;
 
     const updateCount = () => {
@@ -517,16 +535,14 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
         return [Math.log10(lo), Math.log10(hi)];
     };
 
-    const applyRangeFromSlider = () => {
+    const renderRangeUI = (vMin, vMax) => {
         if (!viewer.colorScale || !rMinInput || !rMaxInput) return;
         const [logLo, logHi] = rangeBounds();
         const span = (logHi - logLo) || 1;
-        let vMin = parseInt(rMinInput.value, 10);
-        let vMax = parseInt(rMaxInput.value, 10);
-        if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
         const minRho = Math.pow(10, logLo + (vMin / 10000) * span);
         const maxRho = Math.pow(10, logLo + (vMax / 10000) * span);
-        viewer.setRange(Math.min(minRho, maxRho), Math.max(minRho, maxRho));
+        rMinInput.value = vMin;
+        rMaxInput.value = vMax;
         if (rFill) {
             rFill.style.left = `${vMin / 100}%`;
             rFill.style.width = `${(vMax - vMin) / 100}%`;
@@ -534,6 +550,17 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
         if (rMinLabel) rMinLabel.textContent = formatRho(minRho);
         if (rMaxLabel) rMaxLabel.textContent = formatRho(maxRho);
         if (rHint) rHint.textContent = `${formatRho(minRho)} … ${formatRho(maxRho)} Ω·м`;
+        return [minRho, maxRho];
+    };
+
+    const applyRangeFromSlider = () => {
+        if (!viewer.colorScale || !rMinInput || !rMaxInput) return;
+        let vMin = parseInt(rMinInput.value, 10);
+        let vMax = parseInt(rMaxInput.value, 10);
+        if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
+        const [minRho, maxRho] = renderRangeUI(vMin, vMax);
+        viewer.setRange(minRho, maxRho);
+        if (callbacks.onRangeChanged) callbacks.onRangeChanged();
     };
 
     const syncRangeUI = () => {
@@ -545,9 +572,7 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
         let vMin = toSlider(viewer.settings.minRho);
         let vMax = toSlider(viewer.settings.maxRho);
         if (vMin > vMax) [vMin, vMax] = [vMax, vMin];
-        rMinInput.value = vMin;
-        rMaxInput.value = vMax;
-        applyRangeFromSlider();
+        renderRangeUI(vMin, vMax);
     };
 
     let rangeRaf = 0;
@@ -563,6 +588,7 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
     modal.querySelector('#volume-edit-range-reset')?.addEventListener('click', () => {
         viewer.setRange(viewer.colorScale.dataMin, viewer.colorScale.dataMax);
         syncRangeUI();
+        if (callbacks.onRangeChanged) callbacks.onRangeChanged();
     });
     syncRangeUI();
 
@@ -585,6 +611,7 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
     });
 
     updateCount();
+    return syncRangeUI;
 }
 
 function escapeHtml(text) {
