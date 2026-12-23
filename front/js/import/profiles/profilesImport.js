@@ -149,6 +149,10 @@ export function initProfilesImport() {
                             <div class="stat-label">Первый Z слой</div>
                             <div class="stat-value" style="color: var(--color-primary);">${suggestedConfig.zFirstLayer} м</div>
                         </div>
+                        <div>
+                            <div class="stat-label">Рекомендуемая глубина</div>
+                            <div class="stat-value" style="color: var(--color-primary);">${(suggestedConfig.targetDepth / 1000).toFixed(1)} км</div>
+                        </div>
                     </div>
                     ${suggestedConfig.notes && suggestedConfig.notes.length > 0
                         ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
