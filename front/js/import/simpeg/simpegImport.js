@@ -62,7 +62,6 @@ export function initSimpegImport(profilesApi) {
         }
 
         simpegUploadArea.innerHTML = `
-            <div style="font-size: 2em; margin-bottom: 10px;">⏳</div>
             <p><strong>Чтение файла...</strong></p>
             <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                 ${file.name}
@@ -99,7 +98,7 @@ export function initSimpegImport(profilesApi) {
                     showHint(
                         'use-converted-profiles',
                         useConvertedProfilesBtn,
-                        '👆 Нажмите сюда, чтобы использовать сконвертированные данные для расчёта',
+                        'Нажмите сюда, чтобы использовать сконвертированные данные для расчёта',
                         { position: 'top', autoHideMs: 8000 }
                     );
                 }, 500);
@@ -110,7 +109,6 @@ export function initSimpegImport(profilesApi) {
             const rhoMax = rhoVals.length ? Math.max(...rhoVals) : NaN;
 
             simpegUploadArea.innerHTML = `
-                <div style="font-size: 2em; margin-bottom: 10px;"></div>
                 <p><strong>${file.name}</strong></p>
                 <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                     Прочитано: ${nFreq} периодов, ${nStations} станций
@@ -150,7 +148,6 @@ export function initSimpegImport(profilesApi) {
         } catch (error) {
             console.error('Error parsing SimPEG .npz:', error);
             simpegUploadArea.innerHTML = `
-                <div style="font-size: 2em; margin-bottom: 10px;">❌</div>
                 <p><strong>Ошибка чтения .npz</strong></p>
                 <p style="font-size: 0.85em; color: var(--color-danger); margin-top: 8px;">
                     ${error.message}
@@ -233,7 +230,6 @@ export function initSimpegImport(profilesApi) {
     // Reset SimPEG UI
     if (simpegUploadArea) {
         simpegUploadArea.innerHTML = `
-            <div style="font-size: 3em; margin-bottom: 10px;">📊</div>
             <p><strong>Загрузите .npz файл</strong></p>
             <p style="font-size: 0.9em; color: var(--color-text-tertiary); margin-top: 8px;">
                 Содержит частоты, импедансы Zxy/Zyx и модель проводимости

@@ -256,10 +256,6 @@ export function mountLanguageSelector(container, opts = {}) {
     wrap.setAttribute('data-i18n', 'skip');
 
     if (style === 'select') {
-        const icon = document.createElement('span');
-        icon.className = 'mtz-lang-switch__icon';
-        icon.textContent = '🌐';
-        icon.setAttribute('aria-hidden', 'true');
         const select = document.createElement('select');
         select.className = 'mtz-lang-switch__select';
         select.setAttribute('aria-label', 'Язык интерфейса / Interface language / 界面语言 / 表示言語');
@@ -271,7 +267,6 @@ export function mountLanguageSelector(container, opts = {}) {
         }
         select.value = currentLang;
         select.addEventListener('change', () => setLanguage(select.value));
-        wrap.appendChild(icon);
         wrap.appendChild(select);
     } else {
         for (const code of LANGS) {

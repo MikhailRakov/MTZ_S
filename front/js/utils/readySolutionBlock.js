@@ -259,7 +259,7 @@ async function selectVersion(version) {
         if (zipFileInfo) {
             zipBtn.classList.remove('hidden');
             zipBtn.disabled = false;
-            zipBtn.textContent = `💾 Скачать архив (${zipFileInfo.name})`;
+            zipBtn.textContent = `Скачать архив (${zipFileInfo.name})`;
         } else {
             zipBtn.classList.add('hidden');
         }
@@ -268,7 +268,7 @@ async function selectVersion(version) {
         if (zipFileInfo) {
             extractBtn.classList.remove('hidden');
             extractBtn.disabled = false;
-            extractBtn.textContent = '📂 Распаковать архив';
+            extractBtn.textContent = 'Распаковать архив';
         } else {
             extractBtn.classList.add('hidden');
         }
@@ -321,7 +321,7 @@ async function renderVtrList() {
 function renderVtrItems(list, items) {
     if (items.length === 0) {
         list.innerHTML = currentVersion
-            ? '<p class="text-muted">Архив выбран, но ещё не распакован. Нажмите «📂 Распаковать архив», чтобы посмотреть 3D-модели этой версии в браузере.</p>'
+            ? '<p class="text-muted">Архив выбран, но ещё не распакован. Нажмите «Распаковать архив», чтобы посмотреть 3D-модели этой версии в браузере.</p>'
             : '<p class="text-muted">Файлы .vtr появятся здесь после распаковки архива результатов</p>';
         return;
     }
@@ -338,7 +338,7 @@ function renderVtrItems(list, items) {
                 <small>${sizeStr}3D модель${cachedStr}</small>
             </div>
             <div class="file-actions">
-                <button class="btn-view" data-vtr-name="${item.name}" data-vtr-key="${item.key || ''}">👁 Просмотр 3D</button>
+                <button class="btn-view" data-vtr-name="${item.name}" data-vtr-key="${item.key || ''}">Просмотр 3D</button>
             </div>
         `;
         frag.appendChild(el);
@@ -399,7 +399,7 @@ async function downloadZip() {
     const btn = document.getElementById('download-results-zip-btn');
     try {
         btn.disabled = true;
-        btn.textContent = '⏳ Скачивание...';
+        btn.textContent = 'Скачивание...';
 
         const response = await fetch(`/api/users/self/solutions/${currentSolutionId}/files/${encodeURIComponent(zipFileInfo.key)}`, {
             headers: { 'Authorization': `Bearer ${currentIdToken}` }
@@ -420,14 +420,14 @@ async function downloadZip() {
         a.remove();
         URL.revokeObjectURL(url);
 
-        setStatus(`✓ Архив ${a.download} скачан`);
+        setStatus(`Архив ${a.download} скачан`);
     } catch (error) {
         console.error('[READY SOLUTION] Ошибка скачивания архива:', error);
         setStatus(`Не удалось скачать архив: ${error.message}`, true);
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.textContent = `💾 Скачать архив (${zipFileInfo.name})`;
+            btn.textContent = `Скачать архив (${zipFileInfo.name})`;
         }
     }
 }
@@ -443,7 +443,7 @@ async function extractZip() {
     const version = currentVersion.version;
     try {
         btn.disabled = true;
-        btn.textContent = '⏳ Загрузка архива...';
+        btn.textContent = 'Загрузка архива...';
 
         const response = await fetch(`/api/users/self/solutions/${currentSolutionId}/files/${encodeURIComponent(zipFileInfo.key)}`, {
             headers: { 'Authorization': `Bearer ${currentIdToken}` }
@@ -451,7 +451,7 @@ async function extractZip() {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
 
-        btn.textContent = '⏳ Распаковка...';
+        btn.textContent = 'Распаковка...';
         setStatus('Распаковка архива...');
         const zip = await JSZip.loadAsync(blob);
 
@@ -477,7 +477,7 @@ async function extractZip() {
         if (failed > 0 && saved === 0) {
             setStatus('Кэш браузера недоступен — файлы будут загружаться с сервера по запросу', true);
         } else {
-            setStatus(`✓ Версия распакована: файлов ${entries.length}${failed > 0 ? ` (в кэш сохранено ${saved})` : ''}. Они сохранены в хранилище браузера.`);
+            setStatus(`Версия распакована: файлов ${entries.length}${failed > 0 ? ` (в кэш сохранено ${saved})` : ''}. Они сохранены в хранилище браузера.`);
         }
         renderVtrList();
     } catch (error) {
@@ -486,7 +486,7 @@ async function extractZip() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.textContent = '📂 Распаковать архив';
+            btn.textContent = 'Распаковать архив';
         }
     }
 }

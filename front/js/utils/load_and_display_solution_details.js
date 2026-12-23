@@ -39,14 +39,14 @@ function updateStatusBadge(statusData) {
     if (badge) {
         badge.className = `solution-status ${getStatusClass(status)}`;
         badge.title = statusData.message || '';
-        badge.textContent = `${getStatusIcon(status)} ${formatStatus(status)}`;
+        badge.textContent = formatStatus(status);
     }
 
     const rerunBtn = detailsContainerEl.querySelector('#rerun-solution-btn');
     if (rerunBtn) {
         const inProgress = IN_PROGRESS_STATUSES.includes(status);
         rerunBtn.disabled = inProgress;
-        rerunBtn.textContent = inProgress ? '⏳ Расчёт выполняется' : '🔄 Перезапустить расчёт';
+        rerunBtn.textContent = inProgress ? 'Расчёт выполняется' : 'Перезапустить расчёт';
     }
 }
 
@@ -103,7 +103,7 @@ function setupRerunButton(solutionId, idToken) {
         if (!confirmed) return;
 
         btn.disabled = true;
-        btn.textContent = '⏳ Отправка...';
+        btn.textContent = 'Отправка...';
         try {
             const res = await fetch(`/api/users/self/solutions/${solutionId}/rerun`, {
                 method: 'POST',
@@ -124,7 +124,7 @@ function setupRerunButton(solutionId, idToken) {
             console.error('[SOLUTION DETAILS] Ошибка перезапуска решения:', err);
             alert(t('Не удалось перезапустить решение: {0}', err.message));
             btn.disabled = false;
-            btn.textContent = '🔄 Перезапустить расчёт';
+            btn.textContent = 'Перезапустить расчёт';
         }
     });
 }
@@ -202,8 +202,8 @@ function renderFiles(files, container, solutionId, idToken) {
         <small>${sizeMB} MB • ${date}</small>
       </div>
       <div class="file-actions">
-        ${isViewable ? `<button class="btn-view" data-file-key="${file.key}" data-file-name="${file.name}">👁 Просмотр</button>` : ''}
-        <button class="btn-download" data-file-key="${file.key}">💾 Скачать</button>
+        ${isViewable ? `<button class="btn-view" data-file-key="${file.key}" data-file-name="${file.name}">Просмотр</button>` : ''}
+        <button class="btn-download" data-file-key="${file.key}">Скачать</button>
       </div>
     `;
 
@@ -211,7 +211,7 @@ function renderFiles(files, container, solutionId, idToken) {
       const useBtn = document.createElement('button');
       useBtn.type = 'button';
       useBtn.className = 'btn-use-profile';
-      useBtn.textContent = t('📊 Использовать в расчёте');
+      useBtn.textContent = t('Использовать в расчёте');
       useBtn.title = t('Загрузить Profiles.dat во вкладку Profiles.dat и подготовить его для расчёта');
       useBtn.addEventListener('click', () => {
         useSolutionFileInCalculation(solutionId, file.key, idToken, useBtn);
@@ -248,7 +248,7 @@ export function isProfilesDatFile(filename) {
 async function useSolutionFileInCalculation(solutionId, fileKey, idToken, button) {
   const originalText = button.textContent;
   button.disabled = true;
-  button.textContent = t('⏳ Загрузка...');
+  button.textContent = t('Загрузка...');
 
   try {
     const response = await fetch(`/api/users/self/solutions/${solutionId}/files/${encodeURIComponent(fileKey)}`, {
@@ -264,7 +264,7 @@ async function useSolutionFileInCalculation(solutionId, fileKey, idToken, button
       throw new Error(t('Вкладка Profiles.dat недоступна'));
     }
 
-    button.textContent = t('✓ Загружен во вкладку');
+    button.textContent = t('Загружен во вкладку');
     setTimeout(() => {
       button.disabled = false;
       button.textContent = originalText;
@@ -417,7 +417,7 @@ async function show3DResultViewer(fileContent, fileName) {
   modal.innerHTML = `
     <div class="file-viewer-content result-viewer-content-large">
       <div class="file-viewer-header">
-        <h3>📊 3D Визуализация: ${fileName}</h3>
+        <h3>3D Визуализация: ${fileName}</h3>
         <button class="file-viewer-close">&times;</button>
       </div>
       <div class="file-viewer-body">
@@ -484,7 +484,7 @@ async function show3DResultViewer(fileContent, fileName) {
         </div>
       </div>
       <div style="margin-top: 12px; color: var(--color-text-tertiary); font-size: 0.85em;">
-        💡 Используйте мышь для вращения, масштабирования и панорамирования модели
+        Используйте мышь для вращения, масштабирования и панорамирования модели
       </div>
     `;
 
@@ -595,7 +595,6 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
         const status = statusData.status || 'unknown';
         const statusMessage = statusData.message || '';
         const statusClass = getStatusClass(status);
-        const statusIcon = getStatusIcon(status);
         const formattedStatus = formatStatus(status);
 
         let solutionInfoHTML = `
@@ -604,11 +603,11 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
                 <div class="solution-title">
                     <h4>${solutionName}</h4>
                     <span class="solution-status ${statusClass}" title="${statusMessage}">
-                        ${statusIcon} ${formattedStatus}
+                        ${formattedStatus}
                     </span>
                     <button type="button" id="rerun-solution-btn" class="btn btn-secondary btn-sm"
                         title="Повторно отправить исходные данные на расчёт; прежние версии результатов сохранятся">
-                        🔄 Перезапустить расчёт
+                        Перезапустить расчёт
                     </button>
                 </div>
             </div>
@@ -707,31 +706,6 @@ function getStatusClass(status) {
             return 'status-cancelled';
         default:
             return 'status-unknown';
-    }
-}
-
-function getStatusIcon(status) {
-    switch (status) {
-        case 'completed':
-        case 'success':
-        case 'finished':
-            return '';
-        case 'running':
-        case 'processing':
-        case 'in_progress':
-            return '⚙️';
-        case 'pending':
-        case 'queued':
-        case 'waiting':
-            return '⏳';
-        case 'failed':
-        case 'error':
-            return '❌';
-        case 'cancelled':
-        case 'canceled':
-            return '🚫';
-        default:
-            return '';
     }
 }
 

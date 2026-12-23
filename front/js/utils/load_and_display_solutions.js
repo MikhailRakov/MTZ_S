@@ -51,14 +51,14 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
         solutionsListContainer.innerHTML = `
             <h3>Ваши решения:</h3>
             <div class="solutions-search-wrap">
-                <input type="search" class="solutions-search-input" placeholder="🔍 Поиск по названию..." 
+                <input type="search" class="solutions-search-input" placeholder="Поиск по названию..."
                        aria-label="Поиск решений" autocomplete="off">
             </div>
             <div class="solutions-scroll-container">
                 <div class="solutions-list" id="solutions-list-inner"></div>
             </div>
             ${hasMore ? `<button type="button" class="btn btn-secondary solutions-load-more-btn" style="width:100%;margin-top:var(--spacing-sm);min-height:44px;">
-                📋 Загрузить ещё (${allSolutions.length - PAGE_SIZE} из ${allSolutions.length})
+                Загрузить ещё (${allSolutions.length - PAGE_SIZE} из ${allSolutions.length})
             </button>` : ''}
         `;
 
@@ -93,7 +93,6 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                 const status = solution.status?.status || 'unknown';
                 const statusMessage = solution.status?.message || '';
                 const statusClass = getStatusClass(status);
-                const statusIcon = getStatusIcon(status);
 
                 const item = document.createElement('div');
                 item.className = 'solution-item';
@@ -102,7 +101,7 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                     <button class="solution-btn ${statusClass}" data-solution-id="${solutionID}">
                         <span class="solution-name">${solutionName}</span>
                         <span class="solution-status ${statusClass}" title="${statusMessage}">
-                            ${statusIcon} ${formatStatus(status)}
+                            ${formatStatus(status)}
                         </span>
                     </button>
                 `;
@@ -174,13 +173,13 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                 const remaining = allSolutions.length - visibleCount;
 
                 loadMoreBtn.disabled = true;
-                loadMoreBtn.textContent = '⏳ Загрузка...';
+                loadMoreBtn.textContent = 'Загрузка...';
 
                 await renderBatch(prevCount, visibleCount - prevCount);
 
                 if (remaining > 0) {
                     loadMoreBtn.disabled = false;
-                    loadMoreBtn.textContent = `📋 Загрузить ещё (${remaining} из ${allSolutions.length})`;
+                    loadMoreBtn.textContent = `Загрузить ещё (${remaining} из ${allSolutions.length})`;
                 } else {
                     loadMoreBtn.remove();
                 }
@@ -232,31 +231,6 @@ function getStatusClass(status) {
             return 'status-cancelled';
         default:
             return 'status-unknown';
-    }
-}
-
-function getStatusIcon(status) {
-    switch (status) {
-        case 'completed':
-        case 'success':
-        case 'finished':
-            return '';
-        case 'running':
-        case 'processing':
-        case 'in_progress':
-            return '⚙️';
-        case 'pending':
-        case 'queued':
-        case 'waiting':
-            return '⏳';
-        case 'failed':
-        case 'error':
-            return '❌';
-        case 'cancelled':
-        case 'canceled':
-            return '🚫';
-        default:
-            return '';
     }
 }
 

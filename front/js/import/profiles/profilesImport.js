@@ -52,7 +52,8 @@ export function initProfilesImport() {
     // Toggle generator visibility
     toggleGeneratorBtn?.addEventListener('click', () => {
         const isHidden = generatorContent.classList.toggle('hidden');
-        toggleGeneratorBtn.classList.toggle('rotated');
+        toggleGeneratorBtn.setAttribute('aria-expanded', String(!isHidden));
+        toggleGeneratorBtn.textContent = isHidden ? t('Развернуть') : t('Свернуть');
     });
     // Click to upload
     profilesUploadArea.addEventListener('click', () => profilesFileInput.click());
@@ -105,7 +106,6 @@ export function initProfilesImport() {
 
                 // Update UI
                 profilesUploadArea.innerHTML = `
-                    <div style="font-size: 2em; margin-bottom: 10px;"></div>
                     <p><strong>${file.name}</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                         Загружено успешно
@@ -150,7 +150,7 @@ export function initProfilesImport() {
                         </div>
                     </div>
                     ${suggestedConfig.notes && suggestedConfig.notes.length > 0
-                        ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>⚠ Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
+                        ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
                           suggestedConfig.notes.map(n => `<li>${n}</li>`).join('') + '</ul></div>'
                         : ''}
                 `;
@@ -162,14 +162,13 @@ export function initProfilesImport() {
                 const dataTransferP = new DataTransfer();
                 dataTransferP.items.add(profilesFile);
                 fileInputP.files = dataTransferP.files;
-                readyProfilesName.textContent = `✓ ${file.name}`;
+                readyProfilesName.textContent = `${file.name}`;
 
                 checkFilesReady();
 
             } catch (error) {
                 console.error('Error parsing Profiles.dat:', error);
                 profilesUploadArea.innerHTML = `
-                    <div style="font-size: 2em; margin-bottom: 10px;">❌</div>
                     <p><strong>Ошибка чтения файла</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-danger); margin-top: 8px;">
                         ${error.message}
@@ -181,7 +180,6 @@ export function initProfilesImport() {
         reader.onerror = () => {
             console.error('File reading failed');
             profilesUploadArea.innerHTML = `
-                <div style="font-size: 2em; margin-bottom: 10px;">❌</div>
                 <p><strong>Не удалось прочитать файл</strong></p>
             `;
         };
@@ -304,16 +302,16 @@ export function initProfilesImport() {
             fileInputC.files = dataTransfer.files;
 
             // Visual feedback
-            useGeneratedBtn.textContent = '✓ Сетка добавлена';
-            useGeneratedBtn.style.background = 'linear-gradient(135deg, var(--color-success), var(--color-success-hover))';
+            useGeneratedBtn.textContent = t('Сетка добавлена');
+            useGeneratedBtn.classList.add('is-added');
 
-            readyCoarseName.textContent = '✓ Coarse.dat (сгенерирован)';
+            readyCoarseName.textContent = 'Coarse.dat (сгенерирован)';
             // Если ячейки редактировались — подпись сразу покажет число правок
             updateEditedStatus();
 
             setTimeout(() => {
-                useGeneratedBtn.textContent = '✓ Использовать эту сетку';
-                useGeneratedBtn.style.background = '';
+                useGeneratedBtn.textContent = t('Использовать эту сетку');
+                useGeneratedBtn.classList.remove('is-added');
             }, 2000);
 
             checkFilesReady();
@@ -374,7 +372,7 @@ export function initProfilesImport() {
         if (n > 0) {
             statusEl.classList.remove('hidden');
             statusEl.innerHTML =
-                `✏️ <strong>Изменено ячеек: ${n.toLocaleString(getLocale())}</strong> — ` +
+                `<strong>Изменено ячеек: ${n.toLocaleString(getLocale())}</strong> — ` +
                 `сопротивления отличаются от фона (${coarse.config.defaultRho} Ω·м). ` +
                 `Coarse.dat будет пересобран при скачивании или отправке на расчёт.`;
         } else {
@@ -384,7 +382,7 @@ export function initProfilesImport() {
         const modified = n > 0 ? `, изменено ${n.toLocaleString(getLocale())} ячеек` : '';
         const wasAttached = readyCoarseName && readyCoarseName.textContent.includes('сгенерирован');
         if (wasAttached) {
-            readyCoarseName.textContent = `✓ Coarse.dat (сгенерирован${modified})`;
+            readyCoarseName.textContent = `Coarse.dat (сгенерирован${modified})`;
             // Если файл уже был приложен к форме — перевкладываем актуальную версию,
             // иначе на расчёт уйдёт снапшот с устаревшими сопротивлениями
             if (fileInputC && fileInputC.files.length > 0) {
@@ -431,12 +429,12 @@ export function initProfilesImport() {
         const dtC = new DataTransfer();
         dtC.items.add(coarseFile);
         fileInputC.files = dtC.files;
-        readyCoarseName.textContent = `✓ Coarse.dat (сетка .npz: ${coarseFromMesh.nX}×${coarseFromMesh.nY}×${coarseFromMesh.nZ})`;
+        readyCoarseName.textContent = `Coarse.dat (сетка .npz: ${coarseFromMesh.nX}×${coarseFromMesh.nY}×${coarseFromMesh.nZ})`;
 
         const dtP = new DataTransfer();
         dtP.items.add(profilesFile);
         fileInputP.files = dtP.files;
-        readyProfilesName.textContent = `✓ ${profilesFile.name}`;
+        readyProfilesName.textContent = `${profilesFile.name}`;
 
         checkFilesReady();
     }
@@ -498,7 +496,6 @@ export function resetProfiles() {
 
     if (profilesUploadArea) {
         profilesUploadArea.innerHTML = `
-            <div style="font-size: 3em; margin-bottom: 10px;"></div>
             <h3>Drop Profiles.dat here or click to browse</h3>
             <p style="color: #999; margin-top: 10px;">Supported format: Profiles.dat (MT data file)</p>
         `;

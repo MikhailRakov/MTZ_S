@@ -105,7 +105,7 @@ export function destroyStationMap() {
  * @returns {{value: number, label: string}[]}
  */
 export function buildCurveOptions(curvesList) {
-    const opts = [{ value: -1, label: '✏️ Все кривые' }];
+    const opts = [{ value: -1, label: 'Все кривые' }];
     if (Array.isArray(curvesList)) {
         curvesList.forEach((entry, i) => {
             opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : t('кривая {0}', i + 1)}` });
@@ -840,7 +840,7 @@ export function initPhoenixImport(profilesApi = null) {
 
                 // Подпись: имя файла + тип кривой (в одном файле несколько кривых).
                 const curveLabel = curve.label ? ` ${curve.label}` : '';
-                legendParts.push(`<span style="color:${color};">■</span> ${ci === selectedCurveIdx ? '✏️ ' : ''}${entry.name}${curveLabel}`);
+                legendParts.push(`<span style="color:${color};">■</span> ${entry.name}${curveLabel}`);
             }
         }
         ctx.globalAlpha = 1;
@@ -1180,7 +1180,7 @@ export function initPhoenixImport(profilesApi = null) {
         if (progressBar) progressBar.style.width = '0%';
         if (progressPercent) progressPercent.textContent = '0%';
         submitBtn.disabled = true;
-        submitBtn.textContent = t('⏳ Загрузка...');
+        submitBtn.textContent = t('Загрузка...');
 
         const gen = _resetGeneration;
 
@@ -1231,7 +1231,7 @@ export function initPhoenixImport(profilesApi = null) {
         } finally {
             if (gen === _resetGeneration) {
                 submitBtn.disabled = false;
-                submitBtn.textContent = t('🚀 Отправить на обработку');
+                submitBtn.textContent = t('Отправить на обработку');
                 progressEl?.classList.add('hidden');
             }
         }

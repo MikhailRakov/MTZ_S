@@ -29,7 +29,7 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
     modal.innerHTML = `
         <div class="file-viewer-content result-viewer-content-large">
             <div class="file-viewer-header">
-                <h3>📊 ${title}</h3>
+                <h3>${title}</h3>
                 <button class="file-viewer-close">&times;</button>
             </div>
             <div class="file-viewer-body">
@@ -37,9 +37,9 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
                 ${editing ? `
                 <div class="volume-edit-toolbar" id="volume-edit-toolbar">
                     <div class="edit-row">
-                        <span class="edit-group-label">✏️ Априорная информация</span>
-                        <label class="edit-radio"><input type="radio" name="volume-edit-mode" value="paint" checked> 🖌 Кисть</label>
-                        <label class="edit-radio"><input type="radio" name="volume-edit-mode" value="select"> ☑ Выделение</label>
+                        <span class="edit-group-label">Априорная информация</span>
+                        <label class="edit-radio"><input type="radio" name="volume-edit-mode" value="paint" checked> Кисть</label>
+                        <label class="edit-radio"><input type="radio" name="volume-edit-mode" value="select"> Выделение</label>
                         <span class="edit-sep"></span>
                         <label class="edit-field">ρ =
                             <input type="number" id="volume-edit-rho" min="0.01" step="any" value="${defaultRho}">
@@ -48,7 +48,7 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
                         <label class="edit-check"><input type="checkbox" id="volume-edit-column"> вся колонка Z</label>
                     </div>
                     <div class="edit-row">
-                        <span class="edit-group-label">🗂 Слой Z</span>
+                        <span class="edit-group-label">Слой Z</span>
                         <label class="edit-check" title="Показывать и редактировать только выбранный слой; остальные скрыты и некликабельны"><input type="checkbox" id="volume-edit-layer-on"> только этот слой</label>
                         <input type="range" class="edit-layer-slider" id="volume-edit-layer" min="0" max="${Math.max(0, modelData.nZ - 1)}" step="1" value="0" title="Номер слоя: 0 — верхний (у поверхности)">
                         <span class="edit-layer-info" id="volume-edit-layer-info">—</span>
@@ -56,7 +56,7 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
                         <label class="edit-check" title="Линии границ ячеек всей модели"><input type="checkbox" id="volume-edit-grid"> показать сетку</label>
                     </div>
                     <div class="edit-row">
-                        <span class="edit-group-label" title="Показывать только ячейки с ρ в выбранном диапазоне; скрытые ячейки не кликабельны">🔍 Фильтр ρ</span>
+                        <span class="edit-group-label" title="Показывать только ячейки с ρ в выбранном диапазоне; скрытые ячейки не кликабельны">Фильтр ρ</span>
                         <div class="edit-range-wrap">
                             <div class="edit-range-labels">
                                 <span id="volume-edit-range-min-label">—</span>
@@ -75,7 +75,7 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
                     <div class="edit-row">
                         <button type="button" class="btn btn-sm" id="volume-edit-apply" disabled>Применить к выделенным</button>
                         <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-clear">Снять выделение</button>
-                        <button type="button" class="btn btn-sm btn-danger-ghost" id="volume-edit-reset">↺ Сбросить все изменения</button>
+                        <button type="button" class="btn btn-sm btn-danger-ghost" id="volume-edit-reset">Сбросить все изменения</button>
                         <span class="edit-counter" id="volume-edit-count">Изменено ячеек: 0</span>
                     </div>
                     <div class="edit-row edit-hover-row" id="volume-edit-hover">
@@ -138,11 +138,11 @@ export async function showVolumeModal(modelData, title = 'Объёмная мо�
             </div>
             <div style="margin-top: 12px; color: var(--color-text-tertiary); font-size: 0.85em;">
                 ${editing
-                    ? '💡 <strong>Кисть</strong>: зажмите левую кнопку и ведите по ячейкам — ρ применяется сразу. ' +
+                    ? '<strong>Кисть</strong>: зажмите левую кнопку и ведите по ячейкам — ρ применяется сразу. ' +
                       '<strong>Выделение</strong>: клик по ячейке, Ctrl/Shift+клик — добавить; затем «Применить к выделенным» (пурпурный контур). ' +
                       '<strong>Слой Z</strong>: включите «только этот слой» — остальные слои скроются, правки попадут строго в выбранный срез. ' +
                       '<strong>Сетка</strong> — линии границ ячеек. Колесо — масштаб, правая кнопка — панорама.'
-                    : '💡 Используйте мышь для вращения, масштабирования и панорамирования модели'}
+                    : 'Используйте мышь для вращения, масштабирования и панорамирования модели'}
             </div>
         `;
     } catch (error) {

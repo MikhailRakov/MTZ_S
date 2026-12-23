@@ -5,235 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Генератор Coarse.dat — MTZ_S</title>
     <link rel="icon" type="image/gif" href="a_ficon.gif">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-        }
-
-        .container {
-            background: white;
-            border-radius: 20px;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-            padding: 40px;
-            max-width: 900px;
-            width: 100%;
-        }
-
-        h1 {
-            color: #667eea;
-            margin-bottom: 10px;
-            font-size: 2em;
-        }
-
-        .subtitle {
-            color: #666;
-            margin-bottom: 30px;
-            font-size: 0.95em;
-        }
-
-        .upload-area {
-            border: 3px dashed #667eea;
-            border-radius: 15px;
-            padding: 40px;
-            text-align: center;
-            background: #f8f9ff;
-            transition: all 0.3s ease;
-            cursor: pointer;
-            margin-bottom: 30px;
-        }
-
-        .upload-area:hover {
-            border-color: #764ba2;
-            background: #f0f2ff;
-        }
-
-        .upload-area.dragover {
-            border-color: #764ba2;
-            background: #e8ebff;
-            transform: scale(1.02);
-        }
-
-        .upload-icon {
-            font-size: 4em;
-            margin-bottom: 15px;
-        }
-
-        input[type="file"] {
-            display: none;
-        }
-
-        .config-section {
-            background: #f8f9ff;
-            padding: 25px;
-            border-radius: 15px;
-            margin-bottom: 25px;
-        }
-
-        .config-section h3 {
-            color: #667eea;
-            margin-bottom: 20px;
-            font-size: 1.2em;
-        }
-
-        .config-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 20px;
-        }
-
-        .input-group {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .input-group label {
-            font-size: 0.9em;
-            color: #555;
-            margin-bottom: 8px;
-            font-weight: 500;
-        }
-
-        .input-group input {
-            padding: 10px 15px;
-            border: 2px solid #ddd;
-            border-radius: 8px;
-            font-size: 1em;
-            transition: border-color 0.3s;
-        }
-
-        .input-group input:focus {
-            outline: none;
-            border-color: #667eea;
-        }
-
-        .button {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 15px 35px;
-            border: none;
-            border-radius: 10px;
-            font-size: 1.1em;
-            font-weight: 600;
-            cursor: pointer;
-            transition: transform 0.2s, box-shadow 0.2s;
-            width: 100%;
-            margin-top: 10px;
-        }
-
-        .button:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
-        }
-
-        .button:active {
-            transform: translateY(0);
-        }
-
-        .button:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .status {
-            margin-top: 25px;
-            padding: 20px;
-            border-radius: 10px;
-            font-size: 0.95em;
-            display: none;
-        }
-
-        .status.success {
-            background: #d4edda;
-            border: 2px solid #28a745;
-            color: #155724;
-            display: block;
-        }
-
-        .status.error {
-            background: #f8d7da;
-            border: 2px solid #dc3545;
-            color: #721c24;
-            display: block;
-        }
-
-        .status.info {
-            background: #d1ecf1;
-            border: 2px solid #17a2b8;
-            color: #0c5460;
-            display: block;
-        }
-
-        .file-info {
-            background: white;
-            padding: 15px;
-            border-radius: 8px;
-            margin-top: 15px;
-            font-size: 0.9em;
-        }
-
-        .file-info strong {
-            color: #667eea;
-        }
-
-        .progress-bar {
-            width: 100%;
-            height: 6px;
-            background: #e0e0e0;
-            border-radius: 3px;
-            overflow: hidden;
-            margin-top: 15px;
-            display: none;
-        }
-
-        .progress-fill {
-            height: 100%;
-            background: linear-gradient(90deg, #667eea, #764ba2);
-            width: 0%;
-            transition: width 0.3s;
-        }
-
-        .back-link {
-            display: inline-block;
-            margin-top: 20px;
-            color: #667eea;
-            text-decoration: none;
-            font-weight: 500;
-        }
-
-        .back-link:hover {
-            text-decoration: underline;
-        }
-    </style>
+    <link rel="stylesheet" href="/css/standalone.css">
 </head>
-<body>
+<body class="standalone-page coarse-page">
     <div class="container">
         <!-- Переключатель языка интерфейса (ru/en/zh/ja) — см. js/i18n/i18n.js -->
         <div class="lang-switch-mount coarse-gen-lang-switch"></div>
-        <h1>📊 Coarse.dat Generator</h1>
+        <h1>Coarse.dat Generator</h1>
         <p class="subtitle">Upload Profiles.dat and automatically generate Coarse.dat file</p>
 
         <div class="upload-area" id="uploadArea">
-            <div class="upload-icon"></div>
             <h3>Drop Profiles.dat here or click to browse</h3>
-            <p style="color: #999; margin-top: 10px;">Supported format: Profiles.dat (MT data file)</p>
+            <p>Supported format: Profiles.dat (MT data file)</p>
             <input type="file" id="fileInput" accept=".dat">
         </div>
 
         <div class="config-section">
-            <h3>⚙️ Grid Configuration</h3>
+            <h3>Grid Configuration</h3>
             <div class="config-grid">
                 <div class="input-group">
                     <label for="nX">X Grid Cells (nX)</label>
@@ -341,8 +129,7 @@
                     const stats = analyzeProfilesData(profilesData);
 
                     uploadArea.innerHTML = `
-                        <div class="upload-icon"></div>
-                        <h3>${file.name}</h3>
+                                    <h3>${file.name}</h3>
                         <div class="file-info">
                             <strong>Stations:</strong> ${stats.numStations}<br>
                             <strong>Periods:</strong> ${stats.numPeriods}<br>
