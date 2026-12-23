@@ -48,6 +48,10 @@
     --spacing-xl: 32px;
     --spacing-2xl: 48px;
 
+    /* Fixed header layout */
+    --header-height: 70px;
+    --header-safe-top: env(safe-area-inset-top, 0px);
+
     /* Border Radius */
     --radius-sm: 3px;
     --radius-md: 5px;
@@ -156,13 +160,14 @@ a:hover {
     top: 0;
     left: 0;
     right: 0;
-    height: 70px;
+    height: calc(var(--header-height) + var(--header-safe-top));
     background-color: var(--color-bg-primary);
     border-bottom: 2px solid var(--color-primary);
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 0 var(--spacing-lg);
+    padding-top: var(--header-safe-top);
     z-index: var(--z-sticky);
     box-shadow: var(--shadow-md);
 }
@@ -328,9 +333,17 @@ a:hover {
 }
 
 /* === Main Content Layout === */
+/* Фиксированная шапка не участвует в потоке, поэтому компенсируем её
+   полную высоту (включая safe-area) отступом body, а не margin дочернего блока. */
+body.dashboard-page {
+    height: 100vh;
+    height: 100dvh;
+    padding-top: calc(var(--header-height) + var(--header-safe-top));
+}
+
 .main-content {
-    margin-top: 70px;
-    height: calc(100vh - 70px);
+    margin-top: 0;
+    height: 100%;
     display: flex;
     overflow: hidden;
 }
@@ -938,7 +951,9 @@ textarea:focus {
 
 @media (max-width: 768px) {
     .header {
-        padding: 0 var(--spacing-md);
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
 
     .header-title {
@@ -968,18 +983,19 @@ textarea:focus {
 
 @media (max-width: 480px) {
     :root {
+        --header-height: 60px;
         --text-base: 14px;
         --text-lg: 16px;
         --text-xl: 18px;
     }
 
     .header {
-        height: 60px;
+        height: calc(var(--header-height) + var(--header-safe-top));
     }
 
     .main-content {
-        margin-top: 60px;
-        height: calc(100vh - 60px);
+        margin-top: 0;
+        height: 100%;
     }
 
     .btn {
@@ -1018,9 +1034,9 @@ textarea:focus {
 
     /* Safe area insets for iPhone notch / home indicator */
     .header {
-        padding-top: max(var(--spacing-sm), env(safe-area-inset-top));
-        padding-left: max(var(--spacing-md), env(safe-area-inset-left));
-        padding-right: max(var(--spacing-md), env(safe-area-inset-right));
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
     .main-content {
         padding-bottom: env(safe-area-inset-bottom);
@@ -2998,10 +3014,11 @@ code {
 
 /* Header and navigation */
 .header {
-    height: 70px;
+    height: calc(var(--header-height) + var(--header-safe-top));
     gap: var(--spacing-md);
     background-color: var(--color-bg-primary);
     border-bottom: 1px solid var(--color-border);
+    padding-top: var(--header-safe-top);
     box-shadow: none;
 }
 
@@ -3078,8 +3095,8 @@ code {
 
 /* Main workspace and solution list */
 .main-content {
-    margin-top: 70px;
-    height: calc(100vh - 70px);
+    margin-top: 0;
+    height: 100%;
 }
 
 .block-left {
@@ -3788,7 +3805,9 @@ select option {
 @media (max-width: 768px) {
     .header {
         gap: var(--spacing-sm);
-        padding: 0 var(--spacing-md);
+        padding-top: var(--header-safe-top);
+        padding-left: max(var(--spacing-md), env(safe-area-inset-left, 0px));
+        padding-right: max(var(--spacing-md), env(safe-area-inset-right, 0px));
     }
 
     .gif-container {
@@ -3913,9 +3932,15 @@ select option {
 }
 
 @media (max-width: 480px) {
+    :root {
+        --header-height: 60px;
+    }
+
     .header {
-        height: 60px;
-        padding: 0 10px;
+        height: calc(var(--header-height) + var(--header-safe-top));
+        padding-top: var(--header-safe-top);
+        padding-right: max(10px, env(safe-area-inset-right, 0px));
+        padding-left: max(10px, env(safe-area-inset-left, 0px));
     }
 
     .header-title {
@@ -3923,8 +3948,8 @@ select option {
     }
 
     .main-content {
-        margin-top: 60px;
-        height: calc(100vh - 60px);
+        margin-top: 0;
+        height: 100%;
     }
 
     .mtz-lang-switch__select {
@@ -3970,6 +3995,10 @@ select option {
         overflow: visible;
         color: #111;
         background: #fff;
+    }
+
+    body.dashboard-page {
+        padding-top: 0;
     }
 
     .main-content {
