@@ -335,40 +335,36 @@ export function mapViewForStations(stations) {
 const CAL_HEADER_SIZE = 132;
 
 /**
- * Определение размера строки таблицы калибровки (32 или 128 байт).
- * Признак: первый байт каждой строки ∈ {2,3,4,5}, байты [1..2] = 0.
- * Тип 2 — вспомогательные данные (доп. таблица после основной), тоже валиден.
- * Выбор: предпочитаем stride с наибольшим числом подряд валидных строк от начала.
+ * Определение размера строки таблицы калибровки (32, 56, 128 и т.п. байт).
+ *
+ * Формат строки Phoenix: [type u8][pad u8 x2][flag u8][periodUs u32 LE]
+ * [float32 values...], т.е. stride = 8 байт заголовка + N*4 байт значений.
+ * Реальные файлы встречаются со stride 32 (8 значений), 56 (12 значений —
+ * файлы 1339.CLB/1369.CLB), 128 (30 значений). Тип строки ∈ {2,3,4,5}
+ * (2 — вспомогательная таблица, 3/4/5 — sweep'ы датчиков). Поле flag и
+ * байты 1..2 у разных генераторов заполнены по-разному, поэтому надёжный
+ * признак границы строки — только байт типа.
+ *
+ * Ищем минимальный stride (кратный 8), при котором тело файла делится
+ * нацело и КАЖДАЯ строка имеет тип 2..5 (не менее 4 строк).
  * @param {Uint8Array} bytes
- * @returns {32|128|null}
+ * @returns {number|null} stride в байтах или null
  */
 function detectCalRowSize(bytes) {
-    const VALID_TYPES = new Set([2, 3, 4, 5]);
-    let bestSize = null;
-    let bestConsec = 0;
-
-    for (const rowSize of [32, 128]) {
-        const body = bytes.byteLength - CAL_HEADER_SIZE;
-        if (body <= 0 || body % rowSize !== 0) continue;
+    const body = bytes.byteLength - CAL_HEADER_SIZE;
+    if (body < 32) return null;
+    for (let rowSize = 8; rowSize <= 512; rowSize += 8) {
+        if (body % rowSize !== 0) continue;
         const nrows = body / rowSize;
-        // Считаем подряд валидные строки от начала
-        let consec = 0;
+        if (nrows < 4) continue;
+        let valid = true;
         for (let i = 0; i < nrows; i++) {
-            const off = CAL_HEADER_SIZE + i * rowSize;
-            const t = bytes[off];
-            if (VALID_TYPES.has(t) && bytes[off + 1] === 0 && bytes[off + 2] === 0) {
-                consec++;
-            } else {
-                break;
-            }
+            const t = bytes[CAL_HEADER_SIZE + i * rowSize];
+            if (t < 2 || t > 5) { valid = false; break; }
         }
-        // Требуем хотя бы 4 валидные строки подряд и ≥50% от общего числа
-        if (consec >= 4 && consec >= nrows * 0.5 && consec > bestConsec) {
-            bestConsec = consec;
-            bestSize = rowSize;
-        }
+        if (valid) return rowSize;
     }
-    return bestSize;
+    return null;
 }
 
 /**

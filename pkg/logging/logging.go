@@ -55,8 +55,10 @@ func init() {
 		DisableColors: false,
 		FullTimestamp: true,
 	}
-	err := os.MkdirAll("logs", 0644)
-	if err != nil {
+	// 0755: с 0644 у каталога нет бита x и OpenFile("logs/all.log") падает
+	// «permission denied» в каждом процессе, где logs/ создаётся впервые
+	// (go test в пакете, новый контейнер). Ошибка только логируется.
+	if err := os.MkdirAll("logs", 0755); err != nil {
 		panic(err)
 	}
 	allFile, err := os.OpenFile("logs/all.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0640)

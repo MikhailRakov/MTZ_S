@@ -2,6 +2,7 @@
 // Парсит XML, извлекает координаты и значения удельного сопротивления
 // и отображает 3D модель через общий ResultViewer
 import { ResultViewer } from './resultViewer.js';
+import { getLocale } from '../i18n/i18n.js';
 
 let vtrViewerInstance = null;
 
@@ -79,7 +80,7 @@ export async function showVtrViewer(vtrText, fileName) {
     modal.innerHTML = `
         <div class="file-viewer-content result-viewer-content-large">
             <div class="file-viewer-header">
-                <h3>📊 3D Визуализация: ${fileName}</h3>
+                <h3>3D Визуализация: ${fileName}</h3>
                 <button class="file-viewer-close">&times;</button>
             </div>
             <div class="result-viewer-layout">
@@ -122,12 +123,12 @@ export async function showVtrViewer(vtrText, fileName) {
                         </label>
                     </div>
                     <div class="settings-section">
-                        <button class="viewer-reset-btn" id="settings-reset">↺ Сбросить настройки</button>
+                        <button class="viewer-reset-btn" id="settings-reset">Сбросить настройки</button>
                     </div>
                 </aside>
             </div>
             <div id="vtr-stats" class="vtr-stats">
-                <p style="color: var(--color-text-tertiary);">⏳ Чтение .vtr файла…</p>
+                <p style="color: var(--color-text-tertiary);">Чтение .vtr файла…</p>
             </div>
         </div>
     `;
@@ -293,7 +294,7 @@ export async function showVtrViewer(vtrText, fileName) {
                 </div>
             </div>
             <div class="vtr-stats-hint">
-                💡 Используйте мышь для вращения, масштабирования и панорамирования модели
+                Используйте мышь для вращения, масштабирования и панорамирования модели
             </div>
         `;
 
@@ -305,11 +306,10 @@ export async function showVtrViewer(vtrText, fileName) {
         const placeholder = document.createElement('div');
         placeholder.className = 'vtr-lazy-placeholder';
         placeholder.innerHTML = `
-            <div class="vtr-lazy-icon">🧊</div>
             <div class="vtr-lazy-title">3D-модель готова к просмотру</div>
             <div class="vtr-lazy-info">${modelData.nX}×${modelData.nY}×${modelData.nZ} · ${(totalCells).toLocaleString()} ячеек</div>
-            ${isMobile ? '<div class="vtr-lazy-warn">⚠️ На мобильном устройстве рендер может работать медленнее</div>' : ''}
-            <button type="button" class="btn btn-primary vtr-lazy-btn">🔍 Посмотреть в 3D</button>
+            ${isMobile ? '<div class="vtr-lazy-warn">На мобильном устройстве рендер может работать медленнее</div>' : ''}
+            <button type="button" class="btn btn-primary vtr-lazy-btn">Посмотреть в 3D</button>
         `;
         container.appendChild(placeholder);
 
@@ -333,7 +333,7 @@ export async function showVtrViewer(vtrText, fileName) {
 // Форматирует метры с группировкой разрядов: 2193934 -> "2 193 934"
 function formatMeters(v) {
     if (!isFinite(v)) return '—';
-    return Math.round(v).toLocaleString('ru-RU');
+    return Math.round(v).toLocaleString(getLocale());
 }
 
 // Форматирует Ω·м для подписей: 1.23, 12.3, 123, 1.2K, 1.2e+4

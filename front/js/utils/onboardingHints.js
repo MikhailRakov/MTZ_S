@@ -34,7 +34,7 @@ export function showHint(id, target, text, opts = {}) {
     hint.dataset.hintId = id;
     hint.innerHTML = `
         <div class="${HINT_CLASS}__text">${text}</div>
-        <button type="button" class="${HINT_CLASS}__close" aria-label="Закрыть">✕</button>
+        <button type="button" class="${HINT_CLASS}__close" aria-label="Закрыть">&times;</button>
         <label class="${HINT_CLASS}__dismiss">
             <input type="checkbox" checked> Больше не показывать
         </label>

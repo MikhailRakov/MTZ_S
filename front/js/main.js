@@ -4,8 +4,8 @@ import { updateProfileUI } from './utils/update_profile_ui.js';
 import { openCreateSolutionModal, closeCreateSolutionModal, showCreateSolutionError, hideCreateSolutionError } from './utils/solution_modal_handler.js'
 import { handleFileUpload } from './utils/upload_file_form.js'
 import { initCoarseGenerator } from './utils/dashboardCoarseIntegration.js';
-import { initPhoenixImport } from './import/phoenix/phoenixImport.js';
 import { setCurrentToken } from './utils/currentToken.js';
+import { t } from './i18n/i18n.js';
 export { currentIDToken}
 
 
@@ -308,15 +308,12 @@ window.requestDownload = async function(s3Key) {
     
   } catch (error) {
     console.error(`[DOWNLOAD] Ошибка:`, error);
-    alert(`Не удалось скачать: ${error.message}`);
+    alert(t('Не удалось скачать: {0}', error.message));
   }
 };
 
-// Initialize Coarse Generator
+// Initialize Coarse Generator (вкладки Profiles / SimPEG)
 initCoarseGenerator();
-
-// Initialize Phoenix Import
-initPhoenixImport();
 
 // === Queue Stats Widget (active consumers from RabbitMQ) ===
 (function initQueueStatsWidget() {

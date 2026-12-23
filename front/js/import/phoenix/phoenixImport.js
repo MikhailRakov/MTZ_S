@@ -5,6 +5,7 @@ import { stationPlotLayout, findNearestStationPoint, drawStationPlot } from './s
 import { showHint } from '../../utils/onboardingHints.js';
 import { getCurrentSolutionID } from '../../utils/currentSolution.js';
 import { getCurrentToken } from '../../utils/currentToken.js';
+import { t, onChange } from '../../i18n/i18n.js';
 
 /**
  * Трансформация вывода calResponseCurves() в формат drawCalCurves().
@@ -104,10 +105,10 @@ export function destroyStationMap() {
  * @returns {{value: number, label: string}[]}
  */
 export function buildCurveOptions(curvesList) {
-    const opts = [{ value: -1, label: '✏️ Все кривые' }];
+    const opts = [{ value: -1, label: 'Все кривые' }];
     if (Array.isArray(curvesList)) {
         curvesList.forEach((entry, i) => {
-            opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : 'кривая ' + (i + 1)}` });
+            opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : t('кривая {0}', i + 1)}` });
         });
     }
     return opts;
@@ -295,6 +296,11 @@ export function disableCalCurvesEditor() {
 /** Хук сброса состояния замыкания initPhoenixImport (ставится при инициализации) */
 let _closureResetHook = null;
 
+/** Поколение сброса: растёт при каждом «Сбросить»/смене решения. Асинхронная
+ *  отправка задачи сравнивает своё поколение с текущим и молча выходит, чтобы
+ *  не перезаписать UI после сброса. */
+let _resetGeneration = 0;
+
 export function resetPhoenixUI() {
     const phoenixPreview = document.getElementById('phoenix-preview');
     const phoenixMessage = document.getElementById('phoenix-upload-message');
@@ -317,6 +323,7 @@ export function resetPhoenixUI() {
     destroyStationMap();
 
     // Сброс приватного состояния замыкания (zipBlob/stations и т.д.) — чистый лист
+    _resetGeneration++;
     if (_closureResetHook) _closureResetHook();
 }
 
@@ -326,7 +333,7 @@ export function resetPhoenixUI() {
  * Инициализация обработчиков импорта Phoenix.
  * Вызывается один раз при загрузке dashboard.
  */
-export function initPhoenixImport() {
+export function initPhoenixImport(profilesApi = null) {
     const uploadArea = document.getElementById('phoenix-upload-area');
     const fileInput = document.getElementById('phoenix-file-input');
     const preview = document.getElementById('phoenix-preview');
@@ -398,6 +405,7 @@ export function initPhoenixImport() {
         stations = [];
         activeStationIdx = 0;
         selectedCurveIdx = -1;
+        _resetGeneration++;
         preview.classList.add('hidden');
         fileInput.value = '';
         showMessage('', '');
@@ -742,7 +750,7 @@ export function initPhoenixImport() {
         ctx.fillStyle = '#64748b';
         ctx.font = '11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Частота (Гц)', W / 2, H - 5);
+        ctx.fillText(t('Частота (Гц)'), W / 2, H - 5);
 
         ctx.save();
         ctx.translate(14, H / 2);
@@ -832,7 +840,7 @@ export function initPhoenixImport() {
 
                 // Подпись: имя файла + тип кривой (в одном файле несколько кривых).
                 const curveLabel = curve.label ? ` ${curve.label}` : '';
-                legendParts.push(`<span style="color:${color};">■</span> ${ci === selectedCurveIdx ? '✏️ ' : ''}${entry.name}${curveLabel}`);
+                legendParts.push(`<span style="color:${color};">■</span> ${entry.name}${curveLabel}`);
             }
         }
         ctx.globalAlpha = 1;
@@ -1130,25 +1138,23 @@ export function initPhoenixImport() {
     }
 
     /**
-     * Отправка архива и метаданных на сервер.
+     * Отправка архива на сервер (raw-upload): zip + отредактированные
+     * метаданные станции → S3 → очередь phoenix_conversion_tasks.
      */
     async function submitPhoenixData() {
         const solutionId = getCurrentSolutionId();
         if (!solutionId) {
-            showMessage('Не выбрана задача. Создайте новую задачу или выберите существующую.', 'error');
+            showMessage(t('Не выбрана задача. Создайте новую задачу или выберите существующую.'), 'error');
             return;
         }
 
-        // Токен сессии берём из общего источника (main.js пишет его при входе).
-        // В localStorage ключа 'authToken' никогда не было, поэтому кнопка
-        // «Отправить» всегда отвечала «Необходима авторизация».
         const token = getCurrentToken();
         if (!token) {
-            showMessage('Сессия не авторизована: обновите страницу и войдите в систему.', 'error');
+            showMessage(t('Необходима авторизация'), 'error');
             return;
         }
 
-        // Собрать отредактированные метаданные
+        // Собрать отредактированные метаданные станции.
         const metadata = {
             latitude: parseFloat(latInput?.value) || stationData?.latitude,
             longitude: parseFloat(lonInput?.value) || stationData?.longitude,
@@ -1171,59 +1177,63 @@ export function initPhoenixImport() {
         formData.append('metadata', JSON.stringify(metadata));
 
         progressEl?.classList.remove('hidden');
+        if (progressBar) progressBar.style.width = '0%';
+        if (progressPercent) progressPercent.textContent = '0%';
         submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ Загрузка...';
+        submitBtn.textContent = t('Загрузка...');
+
+        const gen = _resetGeneration;
 
         try {
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', `/api/users/self/solutions/${solutionId}/raw-upload`);
-            xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            const resp = await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', `/api/users/self/solutions/${solutionId}/raw-upload`);
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable) {
-                    const pct = Math.round((e.loaded / e.total) * 100);
-                    if (progressBar) progressBar.style.width = `${pct}%`;
-                    if (progressPercent) progressPercent.textContent = `${pct}%`;
-                }
-            };
-
-            xhr.onload = () => {
-                submitBtn.disabled = false;
-                submitBtn.textContent = '🚀 Отправить на обработку';
-                progressEl?.classList.add('hidden');
-
-                if (xhr.status >= 200 && xhr.status < 300) {
-                    try {
-                        const resp = JSON.parse(xhr.responseText);
-                        showMessage(` Архив загружен! Task ID: ${resp.task_id || '—'}. Данные поставлены в очередь на обработку.`, 'success');
-                        showHint('phoenix-submitted', submitBtn, 'Архив отправлен! Отслеживайте статус задачи в списке решений.', { position: 'top', autoHideMs: 6000 });
-                    } catch {
-                        showMessage(' Архив загружен успешно!', 'success');
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const pct = Math.round((e.loaded / e.total) * 100);
+                        if (progressBar) progressBar.style.width = `${pct}%`;
+                        if (progressPercent) progressPercent.textContent = `${pct}%`;
                     }
-                } else {
-                    let errMsg = `Ошибка сервера (${xhr.status})`;
+                };
+
+                xhr.onload = () => {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        try {
+                            resolve(JSON.parse(xhr.responseText));
+                        } catch {
+                            resolve({});
+                        }
+                        return;
+                    }
+                    let errMsg = t('Ошибка сервера ({0})', xhr.status);
                     try {
                         const err = JSON.parse(xhr.responseText);
                         errMsg = err.error || err.message || errMsg;
                     } catch {}
-                    showMessage(errMsg, 'error');
-                }
-            };
+                    reject(new Error(errMsg));
+                };
+                xhr.onerror = () => reject(new Error(t('Ошибка сети при загрузке')));
+                xhr.send(formData);
+            });
 
-            xhr.onerror = () => {
-                submitBtn.disabled = false;
-                submitBtn.textContent = '🚀 Отправить на обработку';
-                progressEl?.classList.add('hidden');
-                showMessage('Ошибка сети при загрузке', 'error');
-            };
+            if (gen !== _resetGeneration) return;
 
-            xhr.send(formData);
-
+            if (progressBar) progressBar.style.width = '100%';
+            if (progressPercent) progressPercent.textContent = '100%';
+            showMessage(t('Архив загружен! Task ID: {0}. Данные поставлены в очередь на обработку.', resp.task_id || '—'), 'success');
+            showHint('phoenix-submitted', submitBtn, t('Архив отправлен! Отслеживайте статус задачи в списке решений.'), { position: 'top', autoHideMs: 6000 });
         } catch (err) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = '🚀 Отправить на обработку';
-            progressEl?.classList.add('hidden');
-            showMessage(`Ошибка: ${err.message}`, 'error');
+            if (gen === _resetGeneration) {
+                showMessage(err && err.message ? err.message : t('Ошибка обработки'), 'error');
+            }
+        } finally {
+            if (gen === _resetGeneration) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = t('Отправить на обработку');
+                progressEl?.classList.add('hidden');
+            }
         }
     }
 
@@ -1277,4 +1287,16 @@ export function initPhoenixImport() {
         activeStationIdx = 0;
         selectedCurveIdx = -1;
     };
+
+    // Canvas-подписи (схема станций, калибровочные кривые) не видны
+    // MutationObserver — перерисовываем их при смене языка.
+    onChange(() => {
+        try {
+            if (stations.length > 0) renderStationPlot();
+            if (calCurvesList.length > 0) drawCalCurves(calCurvesList);
+            if (stationData) populateStationInfo(stationData);
+        } catch (err) {
+            console.warn('[PHOENIX] i18n redraw failed:', err);
+        }
+    });
 }

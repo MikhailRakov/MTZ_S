@@ -1,6 +1,7 @@
 // Import UI: Profiles.dat + Coarse-генератор
 import { CoarseGenerator } from './coarseGenerator.js';
 import { showVolumeModal } from '../../utils/resultViewer.js';
+import { t, getLocale } from '../../i18n/i18n.js';
 
 let generatorInstance = null;
 let _initialized = false;
@@ -11,8 +12,8 @@ export function isProfilesInitialized() {
 
 /**
  * Инициализация обработчиков импорта Profiles.dat и генератора Coarse.
- * @returns {{ attachConvertedFiles: Function, fallbackToProfilesGeneration: Function } | null}
- *   API для SimPEG-модуля или null, если страница без формы загрузки.
+ * @returns {{ attachConvertedFiles: Function, fallbackToProfilesGeneration: Function, useProfilesFile: Function } | null}
+ *   API для модулей импорта или null, если страница без формы загрузки.
  */
 export function initProfilesImport() {
     if (!generatorInstance) {
@@ -51,7 +52,8 @@ export function initProfilesImport() {
     // Toggle generator visibility
     toggleGeneratorBtn?.addEventListener('click', () => {
         const isHidden = generatorContent.classList.toggle('hidden');
-        toggleGeneratorBtn.classList.toggle('rotated');
+        toggleGeneratorBtn.setAttribute('aria-expanded', String(!isHidden));
+        toggleGeneratorBtn.textContent = isHidden ? t('Развернуть') : t('Свернуть');
     });
     // Click to upload
     profilesUploadArea.addEventListener('click', () => profilesFileInput.click());
@@ -104,7 +106,6 @@ export function initProfilesImport() {
 
                 // Update UI
                 profilesUploadArea.innerHTML = `
-                    <div style="font-size: 2em; margin-bottom: 10px;"></div>
                     <p><strong>${file.name}</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
                         Загружено успешно
@@ -149,7 +150,7 @@ export function initProfilesImport() {
                         </div>
                     </div>
                     ${suggestedConfig.notes && suggestedConfig.notes.length > 0
-                        ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>⚠ Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
+                        ? '<div style="margin-top: 12px; padding: 10px; background: var(--color-warning-light); border-radius: var(--radius-md); font-size: 0.85em; color: var(--color-warning);"><strong>Примечания:</strong><ul style="margin: 8px 0 0 18px;">' +
                           suggestedConfig.notes.map(n => `<li>${n}</li>`).join('') + '</ul></div>'
                         : ''}
                 `;
@@ -161,14 +162,13 @@ export function initProfilesImport() {
                 const dataTransferP = new DataTransfer();
                 dataTransferP.items.add(profilesFile);
                 fileInputP.files = dataTransferP.files;
-                readyProfilesName.textContent = `✓ ${file.name}`;
+                readyProfilesName.textContent = `${file.name}`;
 
                 checkFilesReady();
 
             } catch (error) {
                 console.error('Error parsing Profiles.dat:', error);
                 profilesUploadArea.innerHTML = `
-                    <div style="font-size: 2em; margin-bottom: 10px;">❌</div>
                     <p><strong>Ошибка чтения файла</strong></p>
                     <p style="font-size: 0.85em; color: var(--color-danger); margin-top: 8px;">
                         ${error.message}
@@ -180,7 +180,6 @@ export function initProfilesImport() {
         reader.onerror = () => {
             console.error('File reading failed');
             profilesUploadArea.innerHTML = `
-                <div style="font-size: 2em; margin-bottom: 10px;">❌</div>
                 <p><strong>Не удалось прочитать файл</strong></p>
             `;
         };
@@ -250,15 +249,15 @@ export function initProfilesImport() {
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">X (север) протяженность</div>
-                            <div class="stat-value">${Math.round(xExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(xExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Y (восток) протяженность</div>
-                            <div class="stat-value">${Math.round(yExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(yExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Z глубина</div>
-                            <div class="stat-value">${Math.round(zExtent).toLocaleString('ru-RU')} м</div>
+                            <div class="stat-value">${Math.round(zExtent).toLocaleString(getLocale())} м</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Первый Z слой</div>
@@ -270,13 +269,13 @@ export function initProfilesImport() {
                     gridVisualization.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 } catch (vizError) {
                     console.error('Visualization error:', vizError);
-                    alert('Ошибка визуализации: ' + vizError.message);
+                    alert(t('Ошибка визуализации: {0}', vizError.message));
                 }
             }, 100);
 
         } catch (error) {
             console.error('Error generating coarse:', error);
-            alert('Ошибка генерации сетки: ' + error.message);
+            alert(t('Ошибка генерации сетки: {0}', error.message));
         }
     });
 
@@ -286,7 +285,7 @@ export function initProfilesImport() {
             generator.downloadCoarse('Coarse.dat');
         } catch (error) {
             console.error('Error downloading coarse:', error);
-            alert('Ошибка скачивания: ' + error.message);
+            alert(t('Ошибка скачивания: {0}', error.message));
         }
     });
 
@@ -303,23 +302,23 @@ export function initProfilesImport() {
             fileInputC.files = dataTransfer.files;
 
             // Visual feedback
-            useGeneratedBtn.textContent = '✓ Сетка добавлена';
-            useGeneratedBtn.style.background = 'linear-gradient(135deg, var(--color-success), var(--color-success-hover))';
+            useGeneratedBtn.textContent = t('Сетка добавлена');
+            useGeneratedBtn.classList.add('is-added');
 
-            readyCoarseName.textContent = '✓ Coarse.dat (сгенерирован)';
+            readyCoarseName.textContent = 'Coarse.dat (сгенерирован)';
             // Если ячейки редактировались — подпись сразу покажет число правок
             updateEditedStatus();
 
             setTimeout(() => {
-                useGeneratedBtn.textContent = '✓ Использовать эту сетку';
-                useGeneratedBtn.style.background = '';
+                useGeneratedBtn.textContent = t('Использовать эту сетку');
+                useGeneratedBtn.classList.remove('is-added');
             }, 2000);
 
             checkFilesReady();
 
         } catch (error) {
             console.error('Error using generated coarse:', error);
-            alert('Ошибка: ' + error.message);
+            alert(t('Ошибка: {0}', error.message));
         }
     });
     // Объёмный просмотр сгенерированной Coarse-сетки С РЕДАКТИРОВАНИЕМ:
@@ -329,7 +328,7 @@ export function initProfilesImport() {
     volumeCoarseBtn?.addEventListener('click', async () => {
         const coarse = generator.generatedCoarse;
         if (!coarse) {
-            alert('Сначала сгенерируйте сетку');
+            alert(t('Сначала сгенерируйте сетку'));
             return;
         }
         const { config, xCells, yCells, zCells } = coarse;
@@ -373,17 +372,17 @@ export function initProfilesImport() {
         if (n > 0) {
             statusEl.classList.remove('hidden');
             statusEl.innerHTML =
-                `✏️ <strong>Изменено ячеек: ${n.toLocaleString('ru-RU')}</strong> — ` +
+                `<strong>Изменено ячеек: ${n.toLocaleString(getLocale())}</strong> — ` +
                 `сопротивления отличаются от фона (${coarse.config.defaultRho} Ω·м). ` +
                 `Coarse.dat будет пересобран при скачивании или отправке на расчёт.`;
         } else {
             statusEl.classList.add('hidden');
         }
         // Обновить подпись у готового файла, если он уже добавлен
-        const modified = n > 0 ? `, изменено ${n.toLocaleString('ru-RU')} ячеек` : '';
+        const modified = n > 0 ? `, изменено ${n.toLocaleString(getLocale())} ячеек` : '';
         const wasAttached = readyCoarseName && readyCoarseName.textContent.includes('сгенерирован');
         if (wasAttached) {
-            readyCoarseName.textContent = `✓ Coarse.dat (сгенерирован${modified})`;
+            readyCoarseName.textContent = `Coarse.dat (сгенерирован${modified})`;
             // Если файл уже был приложен к форме — перевкладываем актуальную версию,
             // иначе на расчёт уйдёт снапшот с устаревшими сопротивлениями
             if (fileInputC && fileInputC.files.length > 0) {
@@ -430,25 +429,32 @@ export function initProfilesImport() {
         const dtC = new DataTransfer();
         dtC.items.add(coarseFile);
         fileInputC.files = dtC.files;
-        readyCoarseName.textContent = `✓ Coarse.dat (сетка .npz: ${coarseFromMesh.nX}×${coarseFromMesh.nY}×${coarseFromMesh.nZ})`;
+        readyCoarseName.textContent = `Coarse.dat (сетка .npz: ${coarseFromMesh.nX}×${coarseFromMesh.nY}×${coarseFromMesh.nZ})`;
 
         const dtP = new DataTransfer();
         dtP.items.add(profilesFile);
         fileInputP.files = dtP.files;
-        readyProfilesName.textContent = `✓ ${profilesFile.name}`;
+        readyProfilesName.textContent = `${profilesFile.name}`;
 
         checkFilesReady();
     }
 
     /**
-     * Fallback без сетки: показать вкладку Profiles и отдать файл стандартному обработчику.
-     * Вызывается из SimPEG-модуля.
+     * Показать вкладку Profiles и отдать файл стандартному обработчику.
+     * Вызывается из SimPEG-модуля и списка файлов решения.
      * @param {File} profilesFile
      */
     function fallbackToProfilesGeneration(profilesFile) {
         const profilesTab = document.querySelector('.import-tab[data-tab="profiles"]');
         if (profilesTab) {
             profilesTab.click();
+        }
+
+        // Если генератор был свёрнут, раскрываем его: пользователь должен увидеть
+        // загруженный файл и следующие шаги по созданию Coarse.dat.
+        if (generatorContent?.classList.contains('hidden')) {
+            generatorContent.classList.remove('hidden');
+            toggleGeneratorBtn?.classList.remove('rotated');
         }
 
         // Set the converted file to profiles upload
@@ -458,10 +464,18 @@ export function initProfilesImport() {
 
         // Trigger the file handler
         handleProfilesFile(profilesFile);
+
+        // Перемещаем экран к вкладке импорта: кнопка может быть нажата
+        // в блоке результатов, который находится ниже.
+        profilesUploadArea?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
 
     _initialized = true;
-    return { attachConvertedFiles, fallbackToProfilesGeneration };
+    return {
+        attachConvertedFiles,
+        fallbackToProfilesGeneration,
+        useProfilesFile: fallbackToProfilesGeneration
+    };
 }
 
 /** Сброс состояния Profiles/Coarse-генератора при переключении решений */
@@ -482,7 +496,6 @@ export function resetProfiles() {
 
     if (profilesUploadArea) {
         profilesUploadArea.innerHTML = `
-            <div style="font-size: 3em; margin-bottom: 10px;"></div>
             <h3>Drop Profiles.dat here or click to browse</h3>
             <p style="color: #999; margin-top: 10px;">Supported format: Profiles.dat (MT data file)</p>
         `;

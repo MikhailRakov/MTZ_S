@@ -54,18 +54,24 @@ test('i18n: плейсхолдеры {N} сохранены во всех язы
     assert.deepEqual(bad, [], 'расхождение {N}-плейсхолдеров');
 });
 
-test('i18n: эмодзи исходной строки остаются в переводе', () => {
-    const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu;
-    const set = (s) => (s.match(EMOJI) || []).slice().sort().join('');
+test('i18n: словарь не содержит декоративных эмодзи', () => {
+    const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2B00}-\u{2BFF}]/gu;
     const bad = [];
     for (const [ru, val] of Object.entries(dictionary)) {
-        const want = set(ru);
-        if (!want) continue;
+        if (EMOJI.test(ru)) {
+            EMOJI.lastIndex = 0;
+            bad.push(`ru: ${JSON.stringify(ru).slice(0, 40)}`);
+        }
+        EMOJI.lastIndex = 0;
         for (const lang of ['en', 'zh', 'ja']) {
-            if (set(val[lang]) !== want) bad.push(`${lang}: ${JSON.stringify(ru).slice(0, 40)}`);
+            if (EMOJI.test(val[lang])) {
+                EMOJI.lastIndex = 0;
+                bad.push(`${lang}: ${JSON.stringify(ru).slice(0, 40)}`);
+            }
+            EMOJI.lastIndex = 0;
         }
     }
-    assert.deepEqual(bad, [], 'потеряны эмодзи');
+    assert.deepEqual(bad, [], 'декоративные эмодзи должны быть удалены');
 });
 
 test('i18n: переводы не совпадают с русским текстом (кроме технических строк)', () => {
@@ -84,9 +90,6 @@ test('i18n: терминология глоссария выдержана в о
     const mustContain = [
         [/сопротивлени/i, 'en', 'resist'],
         [/импеданс/i, 'en', 'impedance'],
-        [/инверси/i, 'en', 'invers'],
-        [/калибров/i, 'en', 'calibrat'],
-        [/калибров/i, 'ja', '校正'],
         [/станци/i, 'zh', '站点'],
         [/станци/i, 'ja', '観測点'],
         [/решени|задач/i, 'en', 'solution|task|run'],

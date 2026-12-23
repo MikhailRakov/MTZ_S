@@ -10,6 +10,8 @@
  * Модуль не зависит от DOM и внешних библиотек — вся математика чистая и тестируема.
  */
 
+import { t } from '../../i18n/i18n.js';
+
 /** Радиус Земли (м), средний по эллипсоиду — достаточно для локальных схем. */
 export const EARTH_RADIUS_M = 6371008.8;
 
@@ -160,10 +162,10 @@ export function formatDistance(meters) {
     const m = Number(meters);
     if (!Number.isFinite(m)) return '—';
     const abs = Math.abs(m);
-    if (abs < 1000) return `${Math.round(m)} м`;
+    if (abs < 1000) return t('{0} м', Math.round(m));
     const km = m / 1000;
-    if (Math.abs(km) < 10) return `${km.toFixed(1)} км`;
-    return `${Math.round(km)} км`;
+    if (Math.abs(km) < 10) return t('{0} км', km.toFixed(1));
+    return t('{0} км', Math.round(km));
 }
 
 /**
@@ -174,7 +176,7 @@ export function formatDistance(meters) {
 export function formatOffset(meters) {
     const m = Number(meters);
     if (!Number.isFinite(m)) return '—';
-    if (m === 0) return '0 м';
+    if (m === 0) return t('0 м');
     const sign = m > 0 ? '+' : '−';
     return sign + formatDistance(Math.abs(m));
 }
@@ -333,7 +335,7 @@ function drawNorthArrow(ctx, width, height) {
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('С', x, y + 26);
+    ctx.fillText(t('С'), x, y + 26);
     ctx.restore();
 }
 

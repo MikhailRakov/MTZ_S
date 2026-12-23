@@ -76,7 +76,6 @@ jobs:
           
           docker run -d --name mtz-server \
             --restart unless-stopped \
-            --add-host=host.docker.internal:host-gateway \
             -p 127.0.0.1:8080:8080 \
             -e RABBITMQ_URL="${{ secrets.RABBITMQ_URL }}" \
             -e PORT=8080 \

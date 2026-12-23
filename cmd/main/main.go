@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	//"strings"
 	"time"
 
 	"3dmtzinversionservice/internal/config"
@@ -169,6 +168,7 @@ func main() {
 	// брокере и восстанавливает связь при первом же обращении (виджет
 	// очереди и публикация задач больше не умирают навсегда после обрыва).
 	rabbitMgr := rabbitmq.NewManager(os.Getenv("RABBITMQ_URL"), rabbitmq.QueueCalculation, logger)
+	rabbitMgr.AddQueue(rabbitmq.QueuePhoenixConversion)
 	if _, err := rabbitMgr.Channel(); err != nil {
 		logger.Errorf("RabbitMQ is not available at startup: %v — will reconnect on demand", err)
 	}
