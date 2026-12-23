@@ -74,16 +74,6 @@ type taskProgress struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-// UserTaskInfo — персональная часть ответа /api/system/stats.
-type UserTaskInfo struct {
-	TaskID      string `json:"task_id"`
-	SolutionID  string `json:"solution_id"`
-	Queue       string `json:"queue"`
-	Status      string `json:"status"`
-	Position    int    `json:"position,omitempty"`
-	QueueLength int    `json:"queue_length,omitempty"`
-}
-
 func isTerminalTaskStatus(status TaskStatus) bool {
 	return status == TaskStatusCompleted || status == TaskStatusFailed
 }
@@ -111,55 +101,75 @@ func taskOrderMicros(t Task) int64 {
 	return 0
 }
 
-func taskComesBefore(a, b taskRecord) bool {
-	ao, bo := taskOrderMicros(a.Task), taskOrderMicros(b.Task)
-	if ao != bo {
-		return ao < bo
-	}
-	return a.ID < b.ID
-}
-
-// GetActiveTasksCount возвращает количество активных задач пользователя
+// GetActiveTasksCount возвращает количество активных задач пользователя.
 func (h *handler) GetActiveTasksCount(ctx context.Context, userID string) (int, error) {
-	tasks, err := h.listUserActiveTasks(ctx, userID)
+	active, err := h.reconcileUserActiveTasks(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	return len(tasks), nil
+	return len(active), nil
 }
 
-func (h *handler) listUserActiveTasks(ctx context.Context, userID string) ([]taskRecord, error) {
+// isContextCanceled сообщает, что ошибка вызвана отменой или таймаутом
+// контекста запроса (браузер прервал опрос/навигацию). Такие ошибки — норма,
+// их не нужно логировать как warning.
+func isContextCanceled(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if code := grpcstatus.Code(err); code == codes.Canceled || code == codes.DeadlineExceeded {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "context canceled") || strings.Contains(msg, "context deadline exceeded")
+}
+
+// getActiveTaskSlot возвращает задачу, занимающую персональный слот
+// active_tasks/{uid}. Слот — единственный источник истины для лимита:
+// старые pending-записи в коллекции tasks без слота не блокируют пользователя.
+func (h *handler) getActiveTaskSlot(ctx context.Context, userID string) (*taskRecord, error) {
 	client, err := h.firebaseApp.Firestore(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get Firestore client: %w", err)
 	}
 	defer client.Close()
 
-	// Считаем задачи со статусом pending или processing
-	query := client.Collection("tasks").
-		Where("user_id", "==", userID).
-		Where("status", "in", []TaskStatus{TaskStatusPending, TaskStatusProcessing})
-
-	iter := query.Documents(ctx)
-	defer iter.Stop()
-
-	var tasks []taskRecord
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
+	activeSnap, err := client.Collection("active_tasks").Doc(userID).Get(ctx)
+	if err != nil {
+		if grpcstatus.Code(err) == codes.NotFound {
+			return nil, nil
 		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to iterate tasks: %w", err)
-		}
-		var task Task
-		if err := doc.DataTo(&task); err != nil {
-			return nil, fmt.Errorf("failed to decode task %s: %w", doc.Ref.ID, err)
-		}
-		tasks = append(tasks, taskRecord{ID: doc.Ref.ID, Task: task})
+		return nil, fmt.Errorf("failed to read active task slot: %w", err)
+	}
+	var active struct {
+		TaskID string `firestore:"task_id"`
+	}
+	if err := activeSnap.DataTo(&active); err != nil || active.TaskID == "" {
+		// Пустой или повреждённый слот — освобождаем.
+		_ = h.clearOrphanActiveLock(ctx, userID)
+		return nil, nil
 	}
 
-	return tasks, nil
+	taskSnap, err := client.Collection("tasks").Doc(active.TaskID).Get(ctx)
+	if err != nil {
+		if grpcstatus.Code(err) == codes.NotFound {
+			_ = h.clearOrphanActiveLock(ctx, userID)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to read active task %s: %w", active.TaskID, err)
+	}
+	var task Task
+	if err := taskSnap.DataTo(&task); err != nil {
+		return nil, fmt.Errorf("failed to decode active task %s: %w", active.TaskID, err)
+	}
+	if isTerminalTaskStatus(task.Status) {
+		_ = h.clearOrphanActiveLock(ctx, userID)
+		return nil, nil
+	}
+	return &taskRecord{ID: active.TaskID, Task: task}, nil
 }
 
 // CreateTask сохраняет прежнюю сигнатуру для расчётной очереди.
@@ -204,20 +214,42 @@ func (h *handler) CreateTaskWithQueue(ctx context.Context, userID, solutionID, s
 		if err != nil && grpcstatus.Code(err) != codes.NotFound {
 			return fmt.Errorf("failed to check active task: %w", err)
 		}
+		replaceStaleSlot := false
 		if err == nil && snap.Exists() {
-			return errTaskInProgress
+			var active struct {
+				TaskID string `firestore:"task_id"`
+			}
+			_ = snap.DataTo(&active)
+			if active.TaskID != "" {
+				taskSnap, terr := tx.Get(tasksCollection.Doc(active.TaskID))
+				if terr == nil {
+					var existing Task
+					if derr := taskSnap.DataTo(&existing); derr == nil && !isTerminalTaskStatus(existing.Status) {
+						return errTaskInProgress
+					}
+				} else if grpcstatus.Code(terr) != codes.NotFound {
+					return fmt.Errorf("failed to check active task %s: %w", active.TaskID, terr)
+				}
+			}
+			// Слот ссылается на удалённую или уже завершённую задачу.
+			replaceStaleSlot = true
 		}
 
 		if err := tx.Create(newTaskRef, taskData); err != nil {
 			return fmt.Errorf("failed to create task: %w", err)
 		}
-		if err := tx.Create(activeRef, map[string]interface{}{
+		slotData := map[string]interface{}{
 			"task_id":     newTaskRef.ID,
 			"user_id":     userID,
 			"solution_id": solutionID,
 			"queue":       queue,
 			"created_at":  timestamp,
-		}); err != nil {
+		}
+		if replaceStaleSlot {
+			if err := tx.Set(activeRef, slotData); err != nil {
+				return fmt.Errorf("failed to reserve active task slot: %w", err)
+			}
+		} else if err := tx.Create(activeRef, slotData); err != nil {
 			return fmt.Errorf("failed to reserve active task slot: %w", err)
 		}
 		return nil
@@ -337,51 +369,52 @@ func (h *handler) updateTaskStatus(ctx context.Context, taskID string, status Ta
 	return nil
 }
 
-// reconcileUserActiveTasks сверяет незавершённые задачи пользователя с
-// status.json в S3. Это компенсирует то, что воркеры не пишут в Firestore:
-// после завершения задачи персональный слот освобождается при следующей
-// проверке лимита/статистики.
+// reconcileUserActiveTasks сверяет единственную активную задачу пользователя
+// (из персонального слота active_tasks/{uid}) со status.json в S3. Это
+// компенсирует то, что воркеры не пишут в Firestore: после завершения задачи
+// слот освобождается при следующей проверке лимита/статистики.
+//
+// Реконсиляция работает с отдельным коротким контекстом: отмена опроса из
+// браузера не должна обрывать сверку на середине и плодить ложные warning.
 func (h *handler) reconcileUserActiveTasks(ctx context.Context, userID string) ([]taskRecord, error) {
-	tasks, err := h.listUserActiveTasks(ctx, userID)
+	reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer cancel()
+
+	slot, err := h.getActiveTaskSlot(reconcileCtx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if len(tasks) == 0 {
-		if err := h.clearOrphanActiveLock(ctx, userID); err != nil {
-			h.logger.Warnf("Failed to clear orphan active task slot for user %s: %v", userID, err)
-		}
+	if slot == nil {
 		return nil, nil
 	}
 
-	active := make([]taskRecord, 0, len(tasks))
-	for _, rec := range tasks {
-		resolved, terminal, err := h.resolveTaskStatus(ctx, rec)
-		if err != nil {
-			// Ошибка S3 не должна открывать второй слот: считаем задачу активной.
+	rec := *slot
+	resolved, terminal, err := h.resolveTaskStatus(reconcileCtx, rec)
+	if err != nil {
+		// Ошибка S3 не должна открывать второй слот: считаем задачу активной.
+		if reconcileCtx.Err() == nil {
 			h.logger.Warnf("Failed to reconcile task %s for user %s: %v", rec.ID, userID, err)
-			active = append(active, rec)
-			continue
 		}
-		if terminal || resolved != rec.Status {
-			if err := h.UpdateTaskStatus(ctx, rec.ID, resolved); err != nil {
+		return []taskRecord{rec}, nil
+	}
+	if terminal || resolved != rec.Status {
+		if err := h.UpdateTaskStatus(reconcileCtx, rec.ID, resolved); err != nil {
+			if reconcileCtx.Err() == nil {
 				h.logger.Warnf("Failed to update task %s status to %s: %v", rec.ID, resolved, err)
-				if terminal {
-					// Слот не удалось освободить — не рискуем запускать вторую задачу.
-					active = append(active, rec)
-				} else {
-					rec.Task.Status = resolved
-					active = append(active, rec)
-				}
-				continue
 			}
 			if terminal {
-				continue
+				// Слот не удалось освободить — не рискуем запускать вторую задачу.
+				return []taskRecord{rec}, nil
 			}
 			rec.Task.Status = resolved
+			return []taskRecord{rec}, nil
 		}
-		active = append(active, rec)
+		if terminal {
+			return nil, nil
+		}
+		rec.Task.Status = resolved
 	}
-	return active, nil
+	return []taskRecord{rec}, nil
 }
 
 // clearOrphanActiveLock удаляет active_tasks/{uid}, если связанная задача уже
@@ -425,18 +458,26 @@ func (h *handler) clearOrphanActiveLock(ctx context.Context, userID string) erro
 
 func (h *handler) resolveTaskStatus(ctx context.Context, rec taskRecord) (TaskStatus, bool, error) {
 	progress, found, err := h.readSolutionStatus(ctx, rec.UserID, rec.SolutionID)
-	if err != nil {
+	if err == nil {
+		if found && (progress.TaskID == "" || progress.TaskID == rec.ID) {
+			if mapped, terminal, ok := taskStatusFromProgress(progress); ok {
+				return mapped, terminal, nil
+			}
+		}
+	} else if ctx.Err() != nil {
+		// Контекст реконсиляции истёк — статус неизвестен, ничего не меняем.
 		return rec.Status, false, err
 	}
-	if found && (progress.TaskID == "" || progress.TaskID == rec.ID) {
-		if mapped, terminal, ok := taskStatusFromProgress(progress); ok {
-			return mapped, terminal, nil
-		}
-	}
 
+	// status.json отсутствует, относится к другой задаче или S3 не ответил.
+	// Если задача висит без подтверждения дольше taskOrphanTimeout — считаем
+	// её осиротевшей, иначе слот может остаться занятым навсегда.
 	order := taskOrderMicros(rec.Task)
 	if order > 0 && time.Now().UnixMicro()-order > taskOrphanTimeout.Microseconds() {
 		return TaskStatusFailed, true, nil
+	}
+	if err != nil {
+		return rec.Status, false, err
 	}
 	return rec.Status, false, nil
 }
@@ -524,109 +565,9 @@ func (h *handler) syncTaskFromSolutionStatus(ctx context.Context, userID, soluti
 	if !ok {
 		return
 	}
-	if err := h.updateTaskStatus(ctx, progress.TaskID, status, userID, solutionID); err != nil {
+	syncCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := h.updateTaskStatus(syncCtx, progress.TaskID, status, userID, solutionID); err != nil {
 		h.logger.Warnf("Failed to sync task %s from status.json: %v", progress.TaskID, err)
 	}
-}
-
-func queuePosition(taskID, queue string, queued []taskRecord) int {
-	var current *taskRecord
-	for i := range queued {
-		if queued[i].ID == taskID && taskQueueName(queued[i].Task) == queue {
-			current = &queued[i]
-			break
-		}
-	}
-	if current == nil {
-		return 1
-	}
-	position := 1
-	for i := range queued {
-		candidate := queued[i]
-		if candidate.ID == current.ID || taskQueueName(candidate.Task) != queue {
-			continue
-		}
-		if taskComesBefore(candidate, *current) {
-			position++
-		}
-	}
-	return position
-}
-
-func (h *handler) listQueuedTasks(ctx context.Context, queue string) ([]taskRecord, error) {
-	client, err := h.firebaseApp.Firestore(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get Firestore client: %w", err)
-	}
-	defer client.Close()
-
-	iter := client.Collection("tasks").
-		Where("status", "==", TaskStatusPending).
-		Documents(ctx)
-	defer iter.Stop()
-
-	var queued []taskRecord
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to iterate queued tasks: %w", err)
-		}
-		var task Task
-		if err := doc.DataTo(&task); err != nil {
-			continue
-		}
-		if taskQueueName(task) != queue {
-			continue
-		}
-		queued = append(queued, taskRecord{ID: doc.Ref.ID, Task: task})
-	}
-	return queued, nil
-}
-
-// GetUserTaskInfo возвращает состояние активной задачи пользователя и его
-// место среди ожидающих задач соответствующей очереди.
-func (h *handler) GetUserTaskInfo(ctx context.Context, userID string, queueLengths map[string]int) (*UserTaskInfo, error) {
-	active, err := h.reconcileUserActiveTasks(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if len(active) == 0 {
-		return nil, nil
-	}
-
-	// При наличии старых записей без слота выбираем самую раннюю задачу.
-	current := active[0]
-	for _, rec := range active[1:] {
-		if taskComesBefore(rec, current) {
-			current = rec
-		}
-	}
-
-	queue := taskQueueName(current.Task)
-	info := &UserTaskInfo{
-		TaskID:      current.ID,
-		SolutionID:  current.SolutionID,
-		Queue:       queue,
-		Status:      string(current.Status),
-		QueueLength: queueLengths[queue],
-	}
-
-	switch current.Status {
-	case TaskStatusProcessing:
-		info.Status = "processing"
-	case TaskStatusPending:
-		queued, err := h.listQueuedTasks(ctx, queue)
-		if err != nil {
-			return nil, err
-		}
-		info.Status = "queued"
-		info.Position = queuePosition(current.ID, queue, queued)
-		if info.QueueLength > 0 && info.Position > info.QueueLength {
-			info.Position = info.QueueLength
-		}
-	}
-	return info, nil
 }

@@ -7,13 +7,15 @@ import "net/http"
 // в index.html/login.html/coarse-generator.html есть инлайн-скрипты, а в
 // разметке — инлайн-стили. Внешние источники — только те, что реально
 // используются: Firebase JS SDK (gstatic), three.js (jsdelivr), JSZip и
-// FileSaver (cdnjs). connect-src покрывает Firebase Auth (googleapis/google.com).
+// FileSaver (cdnjs). connect-src покрывает Firebase Auth (googleapis/google.com),
+// а также cdnjs — иначе DevTools не сможет подгрузить .map-файлы подключённых
+// оттуда библиотек (FileSaver/JSZip) и браузер напишет CSP-ошибку.
 const contentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://apis.google.com; " +
 	"style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob: https://*.googleusercontent.com; " +
 	"font-src 'self' data:; " +
-	"connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://cdn.jsdelivr.net; " +
+	"connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
 	"worker-src 'self' blob:; " +
 	"object-src 'none'; " +
 	"base-uri 'self'; " +

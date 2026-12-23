@@ -34,9 +34,8 @@
         <div class="header-right">
             <!-- Переключатель языка интерфейса (ru/en/zh/ja) — см. js/i18n/i18n.js -->
             <div class="lang-switch-mount"></div>
-            <!-- Статистика очередей: серверы расчёта, задачи в очередях и позиция
-                 активной задачи текущего пользователя. Опрос /api/system/stats
-                 каждые 10 с — см. initQueueStatsWidget в main.js -->
+            <!-- Статистика очередей: серверы расчёта + задачи в очередях RabbitMQ.
+                 Опрос /api/system/stats каждые 10 с — см. initQueueStatsWidget в main.js -->
             <div id="queue-stats-widget" class="queue-stats-widget" title="Статистика очередей расчёта и конвертации">
                 <div class="queue-stats-info">
                     <span class="queue-stats-label">Серверы расчёта</span>
@@ -48,10 +47,6 @@
                         <span id="queue-stats-pending" class="queue-stats-pending-value">—</span>
                     </div>
                     <span id="queue-stats-breakdown" class="queue-stats-breakdown" data-i18n="skip"></span>
-                </div>
-                <div id="queue-stats-user-section" class="queue-stats-user" style="display: none;">
-                    <span id="queue-stats-user-label" class="queue-stats-user-label">Ваша позиция:</span>
-                    <span id="queue-stats-user-value" class="queue-stats-user-value" data-i18n="skip">—</span>
                 </div>
             </div>
 

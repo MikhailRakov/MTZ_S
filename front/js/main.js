@@ -315,15 +315,12 @@ window.requestDownload = async function(s3Key) {
 // Initialize Coarse Generator (вкладки Profiles / SimPEG)
 initCoarseGenerator();
 
-// === Queue Stats Widget (RabbitMQ counts + user's queue position) ===
+// === Queue Stats Widget (количество задач в очередях RabbitMQ) ===
 (function initQueueStatsWidget() {
     const widget = document.getElementById('queue-stats-widget');
     const consumersEl = document.getElementById('queue-stats-consumers');
     const pendingEl = document.getElementById('queue-stats-pending');
     const breakdownEl = document.getElementById('queue-stats-breakdown');
-    const userSection = document.getElementById('queue-stats-user-section');
-    const userLabel = document.getElementById('queue-stats-user-label');
-    const userValue = document.getElementById('queue-stats-user-value');
 
     if (!widget || !consumersEl) return;
 
@@ -331,46 +328,12 @@ initCoarseGenerator();
     const REQUEST_TIMEOUT_MS = 8000;
     let requestInFlight = false;
 
-    function hideUserTask() {
-        if (userSection) userSection.style.display = 'none';
-    }
-
-    function renderUserTask(task) {
-        if (!userSection || !userLabel || !userValue || !task) {
-            hideUserTask();
-            return;
-        }
-
-        const status = String(task.status || '').toLowerCase();
-        let label = 'Ваша задача:';
-        let value = 'активна';
-
-        if (status === 'queued' || status === 'pending') {
-            label = 'Ваша позиция:';
-            const position = Number(task.position || 1);
-            const queueLength = Number(task.queue_length || 0);
-            value = queueLength > 0
-                ? `${position} из ${queueLength}`
-                : 'в очереди';
-        } else if (status === 'processing' || status === 'running') {
-            value = 'выполняется';
-        }
-
-        userLabel.textContent = label;
-        userValue.textContent = value;
-        userSection.style.display = 'flex';
-        userSection.title = task.solution_id
-            ? `Задача решения ${task.solution_id} · очередь ${task.queue || '—'}`
-            : '';
-    }
-
     function renderOffline() {
         widget.classList.remove('queue-online', 'queue-offline');
         widget.classList.add('queue-error');
         consumersEl.textContent = '—';
         if (pendingEl) pendingEl.textContent = '—';
         if (breakdownEl) breakdownEl.textContent = '';
-        hideUserTask();
     }
 
     async function fetchQueueStats() {
@@ -381,14 +344,9 @@ initCoarseGenerator();
         const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
         try {
-            const token = getCurrentToken();
-            const headers = {};
-            if (token) headers.Authorization = `Bearer ${token}`;
-
             const response = await fetch('/api/system/stats', {
                 cache: 'no-store',
                 signal: controller.signal,
-                headers,
             });
             // Даже при 503 сервер возвращает JSON { queue_ready: false } —
             // это «брокер временно недоступен» (offline), а не ошибка сервера
@@ -434,7 +392,6 @@ initCoarseGenerator();
                 widget.classList.add('queue-offline');
             }
             widget.title = `Расчёт: ${calcPending} задач, ${consumers} серверов · Phoenix: ${phoenixPending} задач`;
-            renderUserTask(data.user_task);
 
         } catch (error) {
             console.warn('[QUEUE STATS] Failed to fetch:', error.message);

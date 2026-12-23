@@ -2321,31 +2321,6 @@ textarea:focus {
     white-space: nowrap;
 }
 
-.queue-stats-user {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 1px;
-    padding-left: var(--spacing-sm);
-    border-left: 1px solid var(--color-border);
-}
-
-.queue-stats-user-label {
-    font-size: 10px;
-    line-height: 1.1;
-    color: var(--color-text-tertiary);
-    white-space: nowrap;
-}
-
-.queue-stats-user-value {
-    font-size: var(--text-sm);
-    font-weight: 600;
-    line-height: 1.1;
-    color: var(--color-primary);
-    white-space: nowrap;
-}
-
 /* Responsive: hide label on small screens */
 @media (max-width: 768px) {
     .queue-stats-widget {
@@ -2355,8 +2330,7 @@ textarea:focus {
         display: none;
     }
     .queue-stats-breakdown,
-    .queue-stats-pending-label,
-    .queue-stats-user-label {
+    .queue-stats-pending-label {
         display: none;
     }
 }
@@ -3832,8 +3806,7 @@ select option {
     }
 
     .queue-stats-breakdown,
-    .queue-stats-pending-label,
-    .queue-stats-user-label {
+    .queue-stats-pending-label {
         display: none;
     }
 

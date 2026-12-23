@@ -1,10 +1,15 @@
 package user
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"3dmtzinversionservice/internal/rabbitmq"
+
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 func TestTaskStatusFromProgress(t *testing.T) {
@@ -34,25 +39,6 @@ func TestTaskStatusFromProgress(t *testing.T) {
 	}
 }
 
-func TestQueuePositionOrdersTasksByQueueOrderAndID(t *testing.T) {
-	queued := []taskRecord{
-		{ID: "b", Task: Task{Queue: rabbitmq.QueueCalculation, QueueOrder: 200}},
-		{ID: "phoenix", Task: Task{Queue: rabbitmq.QueuePhoenixConversion, QueueOrder: 50}},
-		{ID: "a", Task: Task{Queue: rabbitmq.QueueCalculation, QueueOrder: 100}},
-		{ID: "c", Task: Task{Queue: rabbitmq.QueueCalculation, QueueOrder: 200}},
-	}
-
-	if got := queuePosition("b", rabbitmq.QueueCalculation, queued); got != 2 {
-		t.Fatalf("position of b = %d, want 2", got)
-	}
-	if got := queuePosition("c", rabbitmq.QueueCalculation, queued); got != 3 {
-		t.Fatalf("position of c = %d, want 3", got)
-	}
-	if got := queuePosition("phoenix", rabbitmq.QueuePhoenixConversion, queued); got != 1 {
-		t.Fatalf("position of phoenix = %d, want 1", got)
-	}
-}
-
 func TestTaskQueueNameRestoresLegacyQueue(t *testing.T) {
 	if got := taskQueueName(Task{S3FileKey: "users/u/solutions/s/raw/data.zip"}); got != rabbitmq.QueuePhoenixConversion {
 		t.Fatalf("legacy raw queue = %q", got)
@@ -72,5 +58,23 @@ func TestTaskOrderMicrosSupportsLegacySeconds(t *testing.T) {
 	}
 	if got := taskOrderMicros(Task{CreatedAt: 1, QueueOrder: 42}); got != 42 {
 		t.Fatalf("explicit queue order = %d, want 42", got)
+	}
+}
+
+func TestIsContextCanceled(t *testing.T) {
+	if !isContextCanceled(context.Canceled) {
+		t.Fatal("context.Canceled must be detected")
+	}
+	if !isContextCanceled(context.DeadlineExceeded) {
+		t.Fatal("context.DeadlineExceeded must be detected")
+	}
+	if !isContextCanceled(grpcstatus.Error(codes.Canceled, "canceled")) {
+		t.Fatal("grpc Canceled must be detected")
+	}
+	if isContextCanceled(errors.New("payload is missing")) {
+		t.Fatal("unrelated error must not be treated as cancellation")
+	}
+	if isContextCanceled(nil) {
+		t.Fatal("nil must not be treated as cancellation")
 	}
 }

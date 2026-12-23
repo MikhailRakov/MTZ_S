@@ -336,6 +336,10 @@ func writeActiveTaskConflict(w http.ResponseWriter, active taskRecord) {
 func (h *handler) rejectIfUserHasActiveTask(w http.ResponseWriter, r *http.Request, uid string) bool {
 	active, err := h.reconcileUserActiveTasks(r.Context(), uid)
 	if err != nil {
+		if isContextCanceled(err) || r.Context().Err() != nil {
+			// Клиент отключился — отвечать некому, ошибку не логируем.
+			return true
+		}
 		h.logger.Errorf("Failed to check active tasks for user %s: %v", uid, err)
 		http.Error(w, "Internal server error: failed to check active task", http.StatusInternalServerError)
 		return true
@@ -1025,8 +1029,8 @@ func buildQueueStatsResponse(queues map[string]amqp.Queue) map[string]interface{
 	}
 }
 
-// GetQueueStats возвращает состояние обеих RabbitMQ-очередей и, если запрос
-// аутентифицирован, место активной задачи текущего пользователя.
+// GetQueueStats возвращает состояние обеих RabbitMQ-очередей: количество
+// серверов-потребителей и сообщений, ожидающих обработки.
 func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
@@ -1056,34 +1060,7 @@ func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httpro
 		return
 	}
 
-	body := buildQueueStatsResponse(queues)
-
-	// Статистика очередей публична, а персональная позиция добавляется только
-	// при валидном Firebase-токене. Невалидный/просроченный токен не должен
-	// ломать виджет: отдаём общие счётчики без user_task.
-	uid, _, authenticated := AuthInfoFromContext(r.Context())
-	if !authenticated && r.Header.Get("Authorization") != "" && h.authClient != nil {
-		verifiedUID, verifyErr := h.authenticateRequest(r)
-		if verifyErr == nil {
-			uid, authenticated = verifiedUID, true
-		} else {
-			h.logger.Infof("Queue stats request with invalid token continues without user position: %v", verifyErr)
-		}
-	}
-	if authenticated && uid != "" && h.firebaseApp != nil {
-		queueLengths := make(map[string]int, len(monitoredQueues))
-		for name, q := range queues {
-			queueLengths[name] = q.Messages
-		}
-		userTask, infoErr := h.GetUserTaskInfo(r.Context(), uid, queueLengths)
-		if infoErr != nil {
-			h.logger.Warnf("Failed to get queue position for user %s: %v", uid, infoErr)
-		} else if userTask != nil {
-			body["user_task"] = userTask
-		}
-	}
-
-	json.NewEncoder(w).Encode(body)
+	json.NewEncoder(w).Encode(buildQueueStatsResponse(queues))
 }
 
 // Register регистрирует маршруты для обработчиков.
