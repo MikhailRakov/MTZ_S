@@ -446,6 +446,7 @@ export const dictionary = {
   "Неизвестно": { en: "Unknown", zh: "未知", ja: "不明" },
   "Сбросить": { en: "Reset", zh: "重置", ja: "リセット" },
   "в очереди:": { en: "queued:", zh: "已排队：", ja: "キュー待ち：" },
+  "в очередях:": { en: "in queues:", zh: "队列中：", ja: "キュー待ち：" },
   "Координаты": { en: "Coordinates", zh: "坐标", ja: "座標" },
   "Одинаковые": { en: "Identical", zh: "相同", ja: "同一" },
   "Y (восток)": { en: "Y (east)", zh: "Y（东）", ja: "Y（東）" },

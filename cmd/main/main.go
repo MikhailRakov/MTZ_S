@@ -265,9 +265,10 @@ func verifyBearer(r *http.Request) (uid, email string, ok bool) {
 func isEmailAllowed(email string) bool { return user.IsEmailAllowed(email) }
 
 // authContextMiddleware однократно проверяет Firebase-токен для
-// пользовательского API, кладёт UID/email в контекст запроса (их используют
-// лимитер и обработчики) и не пускает аккаунты не из allowlist
-// (закрывает открытую регистрацию при заданных ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS).
+// пользовательского API, кладёт UID/email
+// в контекст запроса (их используют лимитер и обработчики) и не пускает
+// аккаунты не из allowlist (закрывает открытую регистрацию при заданных
+// ALLOWED_EMAIL_DOMAINS/ALLOWED_EMAILS).
 func authContextMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/users/self") {

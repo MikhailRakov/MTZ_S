@@ -14,7 +14,10 @@ import { colormaps, COLORMAP_NAMES } from './colormaps.js';
 import { createCoordinateAxes, disposeCoordinateAxes } from './coordinateAxes.js';
 import { loadThree } from './threeLoader.js';
 import { buildWireframe } from './wireframeBuilder.js';
-import { calculatePositions as sharedCalculatePositions } from './gridUtils.js';
+import {
+    calculatePositions as sharedCalculatePositions,
+    computeVisualZScale
+} from './gridUtils.js';
 import { createLegend, updateLegend, removeLegend, formatRho, isLogRhoInRange } from './colorScaleLegend.js';
 import { evaluateTransferAlpha, normalizeTransferFunction } from './rhoTransferFunction.js';
 
@@ -113,6 +116,7 @@ export class ResultViewer {
         this._boundsZ = null;       // [nZ+1] scene Z (возрастающий: -zExtent..0)
         this._zCum = null;          // [nZ+1] накопительная глубина слоёв, м
         this._nXY = 0;              // nX * nY — число ячеек в одном Z-слое
+        this._zVisualScale = 1;     // визуальное растяжение Z в сцене (реальные глубины не меняются)
 
         // === Режим редактирования сопротивлений ячеек ===
         this.editing = false;
@@ -195,12 +199,13 @@ export class ResultViewer {
         const xExtent = modelData.xCells.reduce((a, b) => a + b, 0);
         const yExtent = modelData.yCells.reduce((a, b) => a + b, 0);
         const zExtent = modelData.zCells.reduce((a, b) => a + b, 0);
-        const maxExtent = Math.max(xExtent, yExtent, zExtent);
+        const visualZExtent = zExtent * this._zVisualScale;
+        const maxExtent = Math.max(xExtent, yExtent, visualZExtent);
 
         this.camera = new this._THREE.PerspectiveCamera(50, width / height, maxExtent * 0.01, maxExtent * 10);
         const cameraDistance = maxExtent * 1.8;
         this.camera.position.set(cameraDistance * 0.8, cameraDistance * 0.8, cameraDistance * 1.0);
-        this.camera.lookAt(0, 0, -zExtent * 0.3);
+        this.camera.lookAt(0, 0, -visualZExtent * 0.3);
         this.camera.up.set(0, 0, 1);
 
         // Оптимизации рендера для мобильных / больших моделей
@@ -278,6 +283,11 @@ export class ResultViewer {
         const eastPositions = this.calculatePositions(yCells);   // scene X
         const northPositions = this.calculatePositions(xCells);  // scene Y
         const zPositions = this.calculatePositions(zCells);
+        const xExtent = northPositions[northPositions.length - 1];
+        const yExtent = eastPositions[eastPositions.length - 1];
+        const zExtent = zPositions[zPositions.length - 1];
+        // Только геометрия сцены: zCells/_zCum/Coarse.dat остаются в реальных метрах.
+        this._zVisualScale = computeVisualZScale(xExtent, yExtent, zExtent);
 
         const eastOffset = -(eastPositions[eastPositions.length - 1] / 2);
         const northOffset = -(northPositions[northPositions.length - 1] / 2);
@@ -301,10 +311,10 @@ export class ResultViewer {
                     // scene X = east (модель Y), scene Y = north (модель X)
                     const xCenter = (eastPositions[j] + eastPositions[j + 1]) / 2 + eastOffset;
                     const yCenter = (northPositions[i] + northPositions[i + 1]) / 2 + northOffset;
-                    const zCenter = -(zPositions[k] + zPositions[k + 1]) / 2;
+                    const zCenter = -(zPositions[k] + zPositions[k + 1]) / 2 * this._zVisualScale;
                     const sx = eastPositions[j + 1] - eastPositions[j];
                     const sy = northPositions[i + 1] - northPositions[i];
-                    const sz = zPositions[k + 1] - zPositions[k];
+                    const sz = (zPositions[k + 1] - zPositions[k]) * this._zVisualScale;
 
                     const off3 = idx * 3;
                     this._cellCenters[off3] = xCenter;
@@ -348,7 +358,8 @@ export class ResultViewer {
         this._boundsY = northPositions.map(v => v + northOffset);
         const bz = new Array(zPositions.length);
         for (let m = 0; m < zPositions.length; m++) {
-            bz[m] = -zPositions[zPositions.length - 1 - m];
+            const sceneZ = -zPositions[zPositions.length - 1 - m] * this._zVisualScale;
+            bz[m] = sceneZ === 0 ? 0 : sceneZ;
         }
         this._boundsZ = bz;
         this._zCum = zPositions.slice(); // накопительные глубины (м, от поверхности)
@@ -592,7 +603,7 @@ export class ResultViewer {
     // (nX+1)+(nY+1) отрезков — дёшево даже для большой сетки.
     _buildLayerGrid(k) {
         const { nX, nY } = this.modelData;
-        const zTop = -this._zCum[k];
+        const zTop = -this._zCum[k] * this._zVisualScale;
         const positions = [];
         // Линии вдоль scene X на каждой границе scene Y (границы из xCells)
         const x0 = this._boundsX[0];
@@ -1115,7 +1126,7 @@ export class ResultViewer {
     // === Wireframe-оверлей ===
     // Реализация вынесена в ./wireframeBuilder.js
     _buildWireframe(modelData) {
-        return buildWireframe(this._THREE, modelData);
+        return buildWireframe(this._THREE, modelData, { zScale: this._zVisualScale });
     }
 
     // === Координатные оси с отметками ===
@@ -1127,7 +1138,12 @@ export class ResultViewer {
         const yExtent = modelData.xCells.reduce((a, b) => a + b, 0); // scene Y = North
         const zExtent = modelData.zCells.reduce((a, b) => a + b, 0);
 
-        this._axesGroup = createCoordinateAxes(this._THREE, { xExtent, yExtent, zExtent });
+        this._axesGroup = createCoordinateAxes(this._THREE, {
+            xExtent,
+            yExtent,
+            zExtent,
+            zVisualScale: this._zVisualScale,
+        });
         this.scene.add(this._axesGroup);
     }
 

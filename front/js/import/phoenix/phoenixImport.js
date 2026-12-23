@@ -1211,7 +1211,7 @@ export function initPhoenixImport(profilesApi = null) {
                     let errMsg = t('Ошибка сервера ({0})', xhr.status);
                     try {
                         const err = JSON.parse(xhr.responseText);
-                        errMsg = err.error || err.message || errMsg;
+                        errMsg = err.message || err.error || errMsg;
                     } catch {}
                     reject(new Error(errMsg));
                 };

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -90,9 +91,9 @@ func (h *handler) acquireUploadSlot() (release func(), ok bool) {
 const queueStatsTTL = 2 * time.Second
 
 type queueStatsSnapshot struct {
-	queue amqp.Queue
-	err   error
-	at    time.Time
+	queues map[string]amqp.Queue
+	err    error
+	at     time.Time
 }
 
 // NewHandler создает новый экземпляр handler.
@@ -314,6 +315,65 @@ func (h *handler) UploadSolutionFile1(w http.ResponseWriter, r *http.Request, ps
 		// Заголовки уже отправлены, ничего не поделаешь
 	}
 }
+
+func writeActiveTaskConflict(w http.ResponseWriter, active taskRecord) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"error":   "task_in_progress",
+		"message": "У вас уже есть активная задача. Дождитесь её завершения.",
+		"active_task": map[string]interface{}{
+			"task_id":     active.ID,
+			"solution_id": active.SolutionID,
+			"queue":       taskQueueName(active.Task),
+			"status":      string(active.Status),
+		},
+	})
+}
+
+// rejectIfUserHasActiveTask проверяет лимит до чтения/загрузки большого файла.
+// Окончательная защита от гонки — транзакция в CreateTask.
+func (h *handler) rejectIfUserHasActiveTask(w http.ResponseWriter, r *http.Request, uid string) bool {
+	active, err := h.reconcileUserActiveTasks(r.Context(), uid)
+	if err != nil {
+		if isContextCanceled(err) || r.Context().Err() != nil {
+			// Клиент отключился — отвечать некому, ошибку не логируем.
+			return true
+		}
+		h.logger.Errorf("Failed to check active tasks for user %s: %v", uid, err)
+		http.Error(w, "Internal server error: failed to check active task", http.StatusInternalServerError)
+		return true
+	}
+	if len(active) >= maxActiveTasksPerUser {
+		h.logger.Warnf("User %s already has an active task %s", uid, active[0].ID)
+		writeActiveTaskConflict(w, active[0])
+		return true
+	}
+	return false
+}
+
+func (h *handler) writeCreateTaskError(w http.ResponseWriter, uid string, err error) {
+	if errors.Is(err, errTaskInProgress) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"task_in_progress","message":"У вас уже есть активная задача. Дождитесь её завершения."}`))
+		return
+	}
+	h.logger.Errorf("Failed to create task record for user %s: %v", uid, err)
+	http.Error(w, "Internal server error: failed to create task", http.StatusInternalServerError)
+}
+
+func (h *handler) failTaskAfterSubmissionError(ctx context.Context, taskID string) {
+	if taskID == "" {
+		return
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := h.UpdateTaskStatus(cleanupCtx, taskID, TaskStatusFailed); err != nil {
+		h.logger.Errorf("Failed to release task %s after submission error: %v", taskID, err)
+	}
+}
+
 func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
 	// 1. Аутентификация через общий helper (контекст middleware или Bearer)
 	uid, err := h.authenticateRequest(r)
@@ -328,6 +388,12 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	}
 	h.logger.Infof("Verified user token for UID (UploadFile): %s, SolutionID: %s", uid, solutionID)
 
+	// Один активный расчёт/конвертация на пользователя. Проверяем до приёма
+	// файла, чтобы не тратить трафик и место во временной ФС.
+	if h.rejectIfUserHasActiveTask(w, r, uid) {
+		return
+	}
+
 	// Ограничиваем число одновременных загрузок (общий с raw-upload слот).
 	release, ok := h.acquireUploadSlot()
 	if !ok {
@@ -337,10 +403,6 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 		return
 	}
 	defer release()
-
-	// 3. Removed concurrent task limit - users can now run multiple tasks simultaneously
-	// Note: Previously limited to 1 active task per user
-	// h.logger.Infof("User %s can submit new task (concurrent limit removed)", uid)
 
 	// 4. Ограничиваем размер тела запроса (например, 32 МБ)
 	const maxUploadSize int64 = 32 << 20 // 32 MB
@@ -426,10 +488,9 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 
 	// 5. Создаём запись задачи в Firestore ПЕРЕД отправкой в очередь
 	timestamp := time.Now().Unix()
-	taskID, err := h.CreateTask(r.Context(), uid, solutionID, s3Key, timestamp)
+	taskID, err := h.CreateTaskWithQueue(r.Context(), uid, solutionID, s3Key, rabbitmq.QueueCalculation, timestamp)
 	if err != nil {
-		h.logger.Errorf("Failed to create task record for user %s: %v", uid, err)
-		http.Error(w, "Internal server error: failed to create task", http.StatusInternalServerError)
+		h.writeCreateTaskError(w, uid, err)
 		return
 	}
 	h.logger.Infof("Created task record with ID %s for user %s, solution %s", taskID, uid, solutionID)
@@ -439,7 +500,9 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	// Потребитель перезапишет status.json, когда подберёт задачу.
 	if serr := h.writeQueuedStatus(r.Context(), uid, solutionID, taskID); serr != nil {
 		h.logger.Errorf("Failed to write queued status for %s: %v", solutionID, serr)
-		// Не фатально: потребитель опубликует свой статус сам
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
+		http.Error(w, "Failed to write queued status", http.StatusInternalServerError)
+		return
 	}
 
 	// 6. Отправка ключа в очередь RabbitMQ
@@ -455,6 +518,7 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	messageBody, err := json.Marshal(message)
 	if err != nil {
 		h.logger.Errorf("Failed to marshal message to JSON: %v", err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -463,6 +527,7 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	// если соединение с брокером умерло)
 	if h.rabbit == nil {
 		h.logger.Error("RabbitMQ manager is not initialized")
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
 		http.Error(w, "Internal server error: Messaging system unavailable", http.StatusInternalServerError)
 		return
 	}
@@ -470,6 +535,10 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 	err = h.publishTask(r.Context(), messageBody)
 	if err != nil {
 		h.logger.Errorf("Failed to publish message to RabbitMQ: %v", err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
+		if werr := h.writeFailedStatus(r.Context(), uid, solutionID, taskID, "queue publish failed"); werr != nil {
+			h.logger.Errorf("Failed to write failed status for %s: %v", solutionID, werr)
+		}
 		http.Error(w, "Failed to send task to queue", http.StatusInternalServerError)
 		return
 	}
@@ -484,6 +553,8 @@ func (h *handler) UploadSolutionFile(w http.ResponseWriter, r *http.Request, ps 
 		"message":  "File uploaded to S3 and task sent to queue successfully", // Изменено сообщение
 		"filename": filename,
 		"s3_key":   s3Key, // Полезно вернуть ключ, если клиенту он нужен
+		"task_id":  taskID,
+		"queue":    rabbitmq.QueueCalculation,
 		// "size":     written, // Убрано, так как файл не сохраняется на диск
 		// "path":     fullPath, // Убрано
 	}
@@ -821,6 +892,11 @@ func (h *handler) GetSolutionStatus(w http.ResponseWriter, r *http.Request, ps h
 	default:
 	}
 
+	// Статус задачи в Firestore мог остаться pending: воркеры пишут только
+	// status.json. Синхронизируем запись, чтобы лимит и очередь освобождались
+	// сразу, не дожидаясь следующей попытки загрузки.
+	h.syncTaskFromSolutionStatus(r.Context(), uid, solutionID, body)
+
 	// 6. Возвращаем статус как есть (предполагаем, что это валидный JSON)
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(body)
@@ -863,55 +939,104 @@ func (h *handler) publishToQueue(ctx context.Context, body []byte, queue string)
 	return lastErr
 }
 
-// inspectQueue запрашивает состояние очереди с одной повторной попыткой
+var monitoredQueues = []string{
+	rabbitmq.QueueCalculation,
+	rabbitmq.QueuePhoenixConversion,
+}
+
+// inspectQueues запрашивает состояние всех очередей с одной повторной попыткой
 // (канал мог умереть прямо перед вызовом — Manager переподключится).
-func (h *handler) inspectQueue() (amqp.Queue, error) {
+func (h *handler) inspectQueues() (map[string]amqp.Queue, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		var q amqp.Queue
+		queues := make(map[string]amqp.Queue, len(monitoredQueues))
 		err := h.rabbit.WithChannel(func(ch *amqp.Channel) error {
-			var err error
-			q, err = ch.QueueDeclarePassive(
-				rabbitmq.QueueCalculation,
-				true,  // durable — как у реальной очереди
-				false, // autoDelete
-				false, // exclusive
-				false, // noWait
-				nil,
-			)
-			return err
+			for _, name := range monitoredQueues {
+				q, err := ch.QueueDeclarePassive(
+					name,
+					true,  // durable — как у реальной очереди
+					false, // autoDelete
+					false, // exclusive
+					false, // noWait
+					nil,
+				)
+				if err != nil {
+					return err
+				}
+				queues[name] = q
+			}
+			return nil
 		})
 		if err == nil {
-			return q, nil
+			return queues, nil
 		}
 		lastErr = err
 	}
-	return amqp.Queue{}, lastErr
+	return nil, lastErr
 }
 
-// inspectQueueCached отдаёт кратковременный снимок статистики очереди.
+// inspectQueuesCached отдаёт кратковременный снимок статистики очередей.
 // Мьютекс удерживается на время запроса к брокеру, поэтому одновременные
 // опросы из нескольких браузеров ждут один результат, а не запускают
 // параллельные QueueDeclarePassive / переподключения.
-func (h *handler) inspectQueueCached() (amqp.Queue, error) {
+func (h *handler) inspectQueuesCached() (map[string]amqp.Queue, error) {
 	h.queueStatsMu.Lock()
 	defer h.queueStatsMu.Unlock()
 
 	if h.queueStats != nil && time.Since(h.queueStats.at) < queueStatsTTL {
-		return h.queueStats.queue, h.queueStats.err
+		return h.queueStats.queues, h.queueStats.err
 	}
 
-	q, err := h.inspectQueue()
-	h.queueStats = &queueStatsSnapshot{queue: q, err: err, at: time.Now()}
-	return q, err
+	queues, err := h.inspectQueues()
+	h.queueStats = &queueStatsSnapshot{queues: queues, err: err, at: time.Now()}
+	return queues, err
 }
 
-// GetQueueStats возвращает статистику очереди RabbitMQ (количество активных консьюмеров)
+// inspectQueueCached сохранён как совместимый helper расчётной очереди.
+func (h *handler) inspectQueueCached() (amqp.Queue, error) {
+	queues, err := h.inspectQueuesCached()
+	if err != nil {
+		return amqp.Queue{}, err
+	}
+	return queues[rabbitmq.QueueCalculation], nil
+}
+
+func buildQueueStatsResponse(queues map[string]amqp.Queue) map[string]interface{} {
+	queuesJSON := make(map[string]interface{}, len(monitoredQueues))
+	totalConsumers := 0
+	totalMessages := 0
+	for _, name := range monitoredQueues {
+		q := queues[name]
+		totalConsumers += q.Consumers
+		totalMessages += q.Messages
+		queuesJSON[name] = map[string]interface{}{
+			"active_consumers": q.Consumers,
+			"messages_pending": q.Messages,
+			"queue_ready":      true,
+		}
+	}
+
+	calculation := queues[rabbitmq.QueueCalculation]
+	return map[string]interface{}{
+		// Верхнеуровневые поля сохранены для совместимости со старым API/UI:
+		// это очередь расчёта.
+		"active_consumers":       calculation.Consumers,
+		"messages_pending":       calculation.Messages,
+		"total_active_consumers": totalConsumers,
+		"total_messages_pending": totalMessages,
+		"queues":                 queuesJSON,
+		"queue_ready":            true,
+	}
+}
+
+// GetQueueStats возвращает состояние обеих RabbitMQ-очередей: количество
+// серверов-потребителей и сообщений, ожидающих обработки.
 func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
+	w.Header().Add("Vary", "Authorization")
 
 	if h.rabbit == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -923,9 +1048,9 @@ func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httpro
 		return
 	}
 
-	queue, err := h.inspectQueueCached()
+	queues, err := h.inspectQueuesCached()
 	if err != nil {
-		h.logger.Errorf("Failed to inspect RabbitMQ queue: %v", err)
+		h.logger.Errorf("Failed to inspect RabbitMQ queues: %v", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"active_consumers": 0,
@@ -935,11 +1060,7 @@ func (h *handler) GetQueueStats(w http.ResponseWriter, r *http.Request, _ httpro
 		return
 	}
 
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"active_consumers": queue.Consumers,
-		"messages_pending": queue.Messages,
-		"queue_ready":      true,
-	})
+	json.NewEncoder(w).Encode(buildQueueStatsResponse(queues))
 }
 
 // Register регистрирует маршруты для обработчиков.
@@ -984,6 +1105,10 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	h.logger.Infof("Raw upload request from UID %s for solution %s", uid, solutionID)
+
+	if h.rejectIfUserHasActiveTask(w, r, uid) {
+		return
+	}
 
 	release, ok := h.acquireUploadSlot()
 	if !ok {
@@ -1082,14 +1207,16 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 	}
 
 	timestamp := time.Now().Unix()
-	taskID, err := h.CreateTask(r.Context(), uid, solutionID, rawKey, timestamp)
+	taskID, err := h.CreateTaskWithQueue(r.Context(), uid, solutionID, rawKey, rabbitmq.QueuePhoenixConversion, timestamp)
 	if err != nil {
-		h.logger.Errorf("Failed to create task record for raw-upload (user %s): %v", uid, err)
-		http.Error(w, "Internal server error: failed to create task", http.StatusInternalServerError)
+		h.writeCreateTaskError(w, uid, err)
 		return
 	}
 	if serr := h.writeQueuedStatus(r.Context(), uid, solutionID, taskID); serr != nil {
 		h.logger.Errorf("Failed to write queued status for raw-upload %s: %v", solutionID, serr)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
+		http.Error(w, "Failed to write queued status", http.StatusInternalServerError)
+		return
 	}
 
 	message := map[string]interface{}{
@@ -1103,11 +1230,16 @@ func (h *handler) UploadRawPhoenixData(w http.ResponseWriter, r *http.Request, p
 	body, err := json.Marshal(message)
 	if err != nil {
 		h.logger.Errorf("Failed to marshal raw-upload message: %v", err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 	if err := h.publishToQueue(r.Context(), body, rabbitmq.QueuePhoenixConversion); err != nil {
 		h.logger.Errorf("Failed to publish raw-upload message to %s: %v", rabbitmq.QueuePhoenixConversion, err)
+		h.failTaskAfterSubmissionError(r.Context(), taskID)
+		if werr := h.writeFailedStatus(r.Context(), uid, solutionID, taskID, "queue publish failed"); werr != nil {
+			h.logger.Errorf("Failed to write failed status for raw-upload %s: %v", solutionID, werr)
+		}
 		http.Error(w, "Failed to send task to queue", http.StatusInternalServerError)
 		return
 	}

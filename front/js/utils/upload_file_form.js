@@ -81,7 +81,12 @@ export async function handleFileUpload(event) {
 
         if (!response.ok) {
             const errorText = await response.text();
-            throw new Error(`Сервер вернул ${response.status}: ${errorText}`);
+            let message = `Сервер вернул ${response.status}: ${errorText}`;
+            try {
+                const errData = JSON.parse(errorText);
+                message = errData.message || errData.error || message;
+            } catch (_) { /* не JSON — оставляем исходный текст */ }
+            throw new Error(message);
         }
 
         const result = await response.json();
