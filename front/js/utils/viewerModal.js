@@ -190,6 +190,7 @@ export async function showModelViewer(modelOrLoader, options = {}) {
 
         colormapSelect.addEventListener('change', () => {
             viewer.setColormap(colormapSelect.value);
+            transferFilter?.redraw();
         });
         opacityInput.addEventListener('input', () => {
             const alpha = parseInt(opacityInput.value, 10) / 100;

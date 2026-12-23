@@ -8,6 +8,7 @@
  */
 
 import { formatRho } from './colorScaleLegend.js';
+import { colormaps } from './colormaps.js';
 const DEFAULT_MAX_BINS = 64;
 const DEGRADED_BIN_COUNT = 48;
 
@@ -288,21 +289,30 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
             `;
         }).join('');
 
+        const sortedPoints = normalizeTransferFunction(points);
+        const palette = colormaps[viewer.settings?.colormap] || colormaps.jet;
+
         const bars = bins.map((bin, idx) => {
             const x = xOfLog(Math.log10(bin.rho));
             const half = barHalf(bin, idx);
             const h = Math.max(2, (bin.count / maxCount) * plotHeight * 0.92);
             const y = plotBottom - h;
+            const logR = Math.log10(bin.rho);
+            const colorT = logSpan > 0 ? Math.max(0, Math.min(1, (logR - logMin) / logSpan)) : 0.5;
+            const [r, g, b] = palette(colorT);
+            const fill = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+            const binAlpha = evaluateTransferAlpha(logR, sortedPoints);
+            const hiddenClass = binAlpha <= 1e-6 ? ' is-hidden' : '';
             return `
-                <rect class="rho-hist-bar" data-bin-index="${idx}"
+                <rect class="rho-hist-bar${hiddenClass}" data-bin-index="${idx}"
                       x="${(x - half).toFixed(2)}" y="${y.toFixed(2)}"
-                      width="${(half * 2).toFixed(2)}" height="${h.toFixed(2)}" rx="1.5">
-                    <title>${formatRho(bin.rho)} Ω·м — ${bin.count.toLocaleString()} яч.</title>
+                      width="${(half * 2).toFixed(2)}" height="${h.toFixed(2)}" rx="1.5"
+                      fill="${fill}">
+                    <title>${formatRho(bin.rho)} Ω·м — ${bin.count.toLocaleString()} яч. · alpha ${binAlpha.toFixed(2)}</title>
                 </rect>
             `;
         }).join('');
 
-        const sortedPoints = normalizeTransferFunction(points);
         const leftAlpha = evaluateTransferAlpha(logMin, sortedPoints);
         const rightAlpha = evaluateTransferAlpha(logMax, sortedPoints);
         const polyline = [`${plotLeft},${yOfAlpha(leftAlpha).toFixed(2)}`];
@@ -549,6 +559,9 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
             points = normalizeTransferFunction(nextPoints);
             if (points.length === 0) points = makeDefaultPoints(domain);
             applyToViewer();
+            render();
+        },
+        redraw() {
             render();
         },
         destroy() {

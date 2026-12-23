@@ -1683,9 +1683,11 @@ textarea:focus {
 
 .viewer-3d-wrap {
     position: relative;
-    flex: 1;
-    min-height: 0;
+    flex: 0 0 auto;
+    height: clamp(280px, 48vh, 520px);
+    min-height: 280px;
     min-width: 0;
+    overflow: hidden;
     background: #0a0a0f;
 }
 
@@ -1693,8 +1695,9 @@ textarea:focus {
 .vtr-3d-container {
     width: 100%;
     height: 100%;
-    min-height: 50vh;
+    min-height: 0;
     position: relative;
+    overflow: hidden;
 }
 
 /* General editing host внутри единого viewer modal */
@@ -2009,14 +2012,17 @@ textarea:focus {
 }
 
 .rho-hist-bar {
-    fill: var(--color-primary);
-    opacity: 0.38;
+    opacity: 0.82;
     cursor: ns-resize;
     transition: opacity 0.12s ease;
 }
 
+.rho-hist-bar.is-hidden {
+    opacity: 0.2;
+}
+
 .rho-hist-bar:hover {
-    opacity: 0.68;
+    opacity: 1;
 }
 
 .rho-transfer-area {
