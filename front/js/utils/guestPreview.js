@@ -10,6 +10,7 @@
 
 import { parseVtrFile } from './vtrViewer.js';
 import { ResultViewer } from './resultViewer.js';
+import { createRhoTransferFunction } from './rhoTransferFunction.js';
 import { t } from '../i18n/i18n.js';
 import { escapeHtml } from './html.js';
 
@@ -21,9 +22,12 @@ let renderSeq = 0;            // поколение показа модели
 let containerEl = null;
 let selectEl = null;
 let stageEl = null;
+let transferChartEl = null;
+let transferHintEl = null;
 let statusEl = null;
 let changeHandler = null;
 let activeViewer = null;
+let activeTransferFilter = null;
 let entries = new Map();      // имя .vtr в архиве → JSZip entry
 let parsedModels = new Map(); // имя .vtr → распарсенная модель (ResultViewer)
 
@@ -51,6 +55,15 @@ function setStatus(message, isError = false) {
 }
 
 function disposeActiveViewer() {
+    if (activeTransferFilter) {
+        const filter = activeTransferFilter;
+        activeTransferFilter = null;
+        try {
+            filter.destroy();
+        } catch (error) {
+            console.warn('[GUEST PREVIEW] transfer filter destroy failed:', error);
+        }
+    }
     if (!activeViewer) return;
     const viewer = activeViewer;
     activeViewer = null;
@@ -82,8 +95,20 @@ function buildMarkup() {
             <select id="guest-preview-model-select" class="guest-preview-model-select" disabled></select>
             <span id="guest-preview-status" class="guest-preview-status hidden" role="status" aria-live="polite"></span>
         </div>
-        <div class="viewer-3d-wrap guest-preview-3d-wrap">
-            <div id="guest-preview-3d-container" class="viewer-3d-container"></div>
+        <div class="guest-preview-layout">
+            <div class="viewer-3d-wrap guest-preview-3d-wrap">
+                <div id="guest-preview-3d-container" class="viewer-3d-container"></div>
+            </div>
+            <aside class="viewer-settings-panel guest-preview-settings">
+                <div class="settings-section settings-section--transfer">
+                    <div class="settings-label-row">
+                        <span class="settings-label">${escapeHtml(t('Фильтр сопротивления (Ω·м)'))}</span>
+                        <span class="settings-hint" id="guest-preview-transfer-hint">${escapeHtml(t('Линия — alpha(ρ)'))}</span>
+                    </div>
+                    <div id="guest-preview-transfer-chart" class="rho-transfer-chart"></div>
+                    <div class="rho-transfer-help">${escapeHtml(t('Столбики — распределение ρ. Тяните линию, точку или столбик вниз до 0, чтобы скрыть это сопротивление; двойной клик по точке удаляет её.'))}</div>
+                </div>
+            </aside>
         </div>
     `;
 }
@@ -129,6 +154,21 @@ async function showPreviewModel(name) {
             }
             return;
         }
+
+        // Фильтр сопротивления — тот же, что в модальном вьювере решений:
+        // гистограмма ρ + ломаная alpha(ρ), скрывающая ячейки с alpha = 0.
+        if (transferChartEl) {
+            try {
+                activeTransferFilter = createRhoTransferFunction(
+                    transferChartEl,
+                    modelData,
+                    viewer,
+                    { hintEl: transferHintEl },
+                );
+            } catch (filterError) {
+                console.warn('[GUEST PREVIEW] Не удалось построить фильтр сопротивления:', filterError);
+            }
+        }
         setStatus('');
     } catch (error) {
         if (seq !== renderSeq || !initialized) return;
@@ -152,6 +192,8 @@ export async function initGuestPreview(container) {
     container.innerHTML = buildMarkup();
     selectEl = container.querySelector('#guest-preview-model-select');
     stageEl = container.querySelector('#guest-preview-3d-container');
+    transferChartEl = container.querySelector('#guest-preview-transfer-chart');
+    transferHintEl = container.querySelector('#guest-preview-transfer-hint');
     statusEl = container.querySelector('#guest-preview-status');
     entries = new Map();
     parsedModels = new Map();
@@ -218,6 +260,8 @@ export function teardownGuestPreview() {
     containerEl = null;
     selectEl = null;
     stageEl = null;
+    transferChartEl = null;
+    transferHintEl = null;
     statusEl = null;
     entries = new Map();
     parsedModels = new Map();

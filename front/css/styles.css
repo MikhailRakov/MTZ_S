@@ -4050,14 +4050,28 @@ body.guest-mode #ready-solution-container {
     font-size: var(--text-sm);
 }
 
+.guest-preview-layout {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--color-bg-secondary);
+}
+
 .guest-preview-viewer .viewer-3d-wrap,
 .guest-preview-3d-wrap {
     height: clamp(360px, 62vh, 760px);
     min-height: 320px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
     overflow: hidden;
     background: #0a0a0f;
+}
+
+/* Панель фильтра сопротивления под вьювером (те же классы .viewer-settings-panel,
+   .settings-section и .rho-transfer-*, что и в модальном вьювере решений). */
+.guest-preview-settings {
+    border-top: 1px solid var(--color-border);
 }
 
 @media (max-width: 768px) {

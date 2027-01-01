@@ -510,6 +510,9 @@ export const dictionary = {
   "Загрузка модели…": { en: "Loading model…", zh: "正在加载模型…", ja: "モデルを読み込み中…" },
   "Не удалось загрузить предпросмотр: {0}": { en: "Failed to load the preview: {0}", zh: "预览加载失败：{0}", ja: "プレビューの読み込みに失敗しました: {0}" },
   "Файл {0} не найден в архиве": { en: "File {0} was not found in the archive", zh: "压缩包中未找到文件 {0}", ja: "アーカイブにファイル {0} が見つかりません" },
+  "Фильтр сопротивления (Ω·м)": { en: "Resistivity filter (Ω·m)", zh: "电阻率过滤器（Ω·m）", ja: "抵抗率フィルター（Ω·m）" },
+  "Линия — alpha(ρ)": { en: "Line — alpha(ρ)", zh: "折线 — alpha(ρ)", ja: "折れ線 — alpha(ρ)" },
+  "Столбики — распределение ρ. Тяните линию, точку или столбик вниз до 0, чтобы скрыть это сопротивление; двойной клик по точке удаляет её.": { en: "Bars show the distribution of ρ. Drag the line, a point or a bar down to 0 to hide that resistivity; double-click a point to remove it.", zh: "柱状表示 ρ 的分布。将线、点或柱向下拖到 0 可隐藏该电阻率；双击点可将其删除。", ja: "棒は ρ の分布を示します。線・点・棒を 0 まで下げるとその抵抗率を非表示にできます。点をダブルクリックすると削除されます。" },
 };
 
 export default dictionary;

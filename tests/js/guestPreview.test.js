@@ -69,3 +69,13 @@ test('guest preview: dashboard.html содержит кнопку входа и 
 test('guest preview: статика login.html удалена', () => {
     assert.ok(!fs.existsSync(path.join(FRONT, 'login.html')), 'front/login.html удалён');
 });
+
+test('guest preview: гостевой вьювер содержит фильтр сопротивления', () => {
+    const src = fs.readFileSync(path.join(FRONT, 'js', 'utils', 'guestPreview.js'), 'utf8');
+    assert.ok(src.includes("from './rhoTransferFunction.js'"), 'импорт createRhoTransferFunction');
+    assert.ok(src.includes('createRhoTransferFunction('), 'фильтр создаётся для гостевой модели');
+    assert.ok(src.includes('guest-preview-transfer-chart'), 'контейнер диаграммы фильтра в разметке');
+    assert.ok(src.includes('guest-preview-transfer-hint'), 'подсказка фильтра в разметке');
+    assert.ok(src.includes('viewer-settings-panel'), 'панель настроек под вьювером');
+    assert.ok(src.includes('activeTransferFilter'), 'фильтр освобождается вместе с вьювером');
+});
