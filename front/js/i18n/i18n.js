@@ -216,6 +216,8 @@ export function onChange(fn) {
     return () => listeners.delete(fn);
 }
 
+const CYRILLIC_RE = /[\u0400-\u04FF]/;
+
 /**
  * Перевести строку из JS: t('Станция {0}', id).
  * Ключ — всегда русская строка (как в dictionary.js).
@@ -224,7 +226,15 @@ export function t(ruText, ...params) {
     if (!ruText) return '';
     if (currentLang === 'ru') return applyParams(ruText, params);
     const hit = translateString(ruText, currentLang, compiled);
-    return applyParams(hit, params);
+    // Значения-параметры тоже могут быть русскими строками (error.message,
+    // подпись версии, статус): переводим их, иначе внутри шаблона останется
+    // русский обрывок. Уже переведённые/латинские значения не трогаем.
+    const prepared = params.map((p) => (
+        typeof p === 'string' && p.trim() && CYRILLIC_RE.test(p)
+            ? translateString(p, currentLang, compiled, 1)
+            : p
+    ));
+    return applyParams(hit, prepared);
 }
 
 /* ------------------------------ переключатель ------------------------------ */

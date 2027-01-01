@@ -2,6 +2,7 @@
 // Парсит XML, извлекает координаты и значения удельного сопротивления
 // и отображает 3D модель через единый модальный viewer.
 import { showModelViewer } from './viewerModal.js';
+import { t } from '../i18n/i18n.js';
 
 // Парсит содержимое .vtr файла и возвращает модель в формате,
 // который понимает ResultViewer ({nX, nY, nZ, xCells, yCells, zCells, rhoValues})
@@ -9,13 +10,13 @@ export async function parseVtrFile(xmlText) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(xmlText, 'application/xml');
     if (doc.querySelector('parsererror')) {
-        throw new Error('Некорректный XML в .vtr файле');
+        throw new Error(t('Некорректный XML в .vtr файле'));
     }
 
     const grid = doc.querySelector('RectilinearGrid');
     const piece = doc.querySelector('Piece');
     if (!grid || !piece) {
-        throw new Error('Файл не похож на VTK RectilinearGrid (.vtr)');
+        throw new Error(t('Файл не похож на VTK RectilinearGrid (.vtr)'));
     }
 
     // Атрибут compressor обычно лежит на корневом <VTKFile>, а не на каждом DataArray
@@ -24,7 +25,7 @@ export async function parseVtrFile(xmlText) {
     // Extent: "x0 x1 y0 y1 z0 z1" — индексы узлов
     const extentAttr = piece.getAttribute('Extent') || grid.getAttribute('WholeExtent');
     if (!extentAttr) {
-        throw new Error('Не найден атрибут Extent в .vtr файле');
+        throw new Error(t('Не найден атрибут Extent в .vtr файле'));
     }
     const ext = extentAttr.trim().split(/\s+/).map(Number);
     let nX = ext[1] - ext[0];
@@ -34,7 +35,7 @@ export async function parseVtrFile(xmlText) {
     // Координатные массивы (узлы): X, Y, Z
     const coordEls = doc.querySelectorAll('Coordinates > DataArray');
     if (coordEls.length < 3) {
-        throw new Error('Не найдены координатные массивы (Coordinates)');
+        throw new Error(t('Не найдены координатные массивы (Coordinates)'));
     }
     const xCoords = await readDataArray(coordEls[0], doc, compressor);
     const yCoords = await readDataArray(coordEls[1], doc, compressor);
@@ -49,7 +50,7 @@ export async function parseVtrFile(xmlText) {
     // иначе берём первый попавшийся
     const cellDataEls = doc.querySelectorAll('CellData > DataArray');
     if (cellDataEls.length === 0) {
-        throw new Error('В .vtr файле нет данных ячеек (CellData)');
+        throw new Error(t('В .vtr файле нет данных ячеек (CellData)'));
     }
     const valueEl =
         Array.from(cellDataEls).find(el => (el.getAttribute('Name') || '').toLowerCase().includes('rho')) ||
@@ -57,7 +58,7 @@ export async function parseVtrFile(xmlText) {
 
     const rhoValues = await readDataArray(valueEl, doc, compressor);
     if (rhoValues.length < nX * nY * nZ) {
-        throw new Error(`Недостаточно значений данных: ${rhoValues.length} из ${nX * nY * nZ}`);
+        throw new Error(t(`Недостаточно значений данных: ${rhoValues.length} из ${nX * nY * nZ}`));
     }
 
     return {
@@ -229,7 +230,7 @@ function readDataArray(el, doc, fileCompressor) {
     if (format === 'appended') {
         const appendedBytes = getAppendedBytes(doc);
         if (!appendedBytes) {
-            throw new Error('Не найден блок AppendedData для format="appended"');
+            throw new Error(t('Не найден блок AppendedData для format="appended"'));
         }
         const offset = parseInt(el.getAttribute('offset') || '0', 10);
         const data = appendedBytes.subarray(offset);
@@ -239,13 +240,13 @@ function readDataArray(el, doc, fileCompressor) {
         return decodeBlock(data, type);
     }
 
-    throw new Error(`Не поддерживаемый формат данных: ${format}`);
+    throw new Error(t(`Не поддерживаемый формат данных: ${format}`));
 }
 
 // Бинарный блок начинается с 4-байтового заголовка (размер данных в байтах)
 function decodeBlock(bytes, type) {
     if (bytes.length < 4) {
-        throw new Error('Слишком короткий бинарный блок');
+        throw new Error(t('Слишком короткий бинарный блок'));
     }
     const headerView = new DataView(bytes.buffer, bytes.byteOffset, 4);
     const dataSize = headerView.getUint32(0, true);
@@ -278,19 +279,19 @@ function typedArrayToArray(buffer, type) {
 // затем numBlocks zlib-блоков, лежащих подряд.
 async function readCompressedDataArray(bytes, type) {
     if (bytes.length < 12) {
-        throw new Error('Слишком короткий сжатый блок VTK');
+        throw new Error(t('Слишком короткий сжатый блок VTK'));
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const numBlocks = view.getUint32(0, true);
     const maxBlockSize = view.getUint32(4, true);
     const lastBlockUncompressedSize = view.getUint32(8, true);
     if (numBlocks === 0 || numBlocks > 1_000_000) {
-        throw new Error(`Подозрительное число блоков: ${numBlocks}`);
+        throw new Error(t(`Подозрительное число блоков: ${numBlocks}`));
     }
 
     const headerSize = 12 + numBlocks * 4;
     if (bytes.length < headerSize) {
-        throw new Error('Обрезанный заголовок сжатого блока VTK');
+        throw new Error(t('Обрезанный заголовок сжатого блока VTK'));
     }
     const sizes = [];
     for (let i = 0; i < numBlocks; i++) {
@@ -318,13 +319,13 @@ async function readCompressedDataArray(bytes, type) {
 // Декодирует zlib-обёртку (0x78 0x9c/0x01/0x5e и т.п.) через браузерный DecompressionStream.
 async function decompressZlib(bytes, expectedSize) {
     if (typeof DecompressionStream === 'undefined') {
-        throw new Error('Браузер не поддерживает DecompressionStream (нужен Chrome 80+, Firefox 113+, Safari 16.4+)');
+        throw new Error(t('Браузер не поддерживает DecompressionStream (нужен Chrome 80+, Firefox 113+, Safari 16.4+)'));
     }
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
     const buffer = await new Response(stream).arrayBuffer();
     const out = new Uint8Array(buffer);
     if (expectedSize != null && out.length !== expectedSize) {
-        throw new Error(`Размер после распаковки ${out.length} не совпадает с ожидаемым ${expectedSize}`);
+        throw new Error(t(`Размер после распаковки ${out.length} не совпадает с ожидаемым ${expectedSize}`));
     }
     return out;
 }
@@ -336,7 +337,7 @@ function getAppendedBytes(doc) {
 
     const encoding = appended.getAttribute('encoding') || 'base64';
     if (encoding !== 'base64') {
-        throw new Error('Поддерживается только base64-кодирование AppendedData');
+        throw new Error(t('Поддерживается только base64-кодирование AppendedData'));
     }
 
     // Содержимое начинается с символа "_"

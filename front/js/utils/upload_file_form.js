@@ -1,5 +1,6 @@
 import { currentIDToken } from '../main.js';
 import { getCurrentSolutionID } from './currentSolution.js';
+import { t } from '../i18n/i18n.js';
 
 // Совместимость: исторически setCurrentSolutionID экспортировался отсюда
 export { setCurrentSolutionID } from './currentSolution.js';
@@ -81,7 +82,7 @@ export async function handleFileUpload(event) {
 
         if (!response.ok) {
             const errorText = await response.text();
-            let message = `Сервер вернул ${response.status}: ${errorText}`;
+            let message = t('Сервер вернул {0}: {1}', response.status, errorText);
             try {
                 const errData = JSON.parse(errorText);
                 message = errData.message || errData.error || message;

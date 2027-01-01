@@ -4,6 +4,7 @@
 
 import { loadThree } from '../../utils/threeLoader.js';
 import { createCoordinateAxes } from '../../utils/coordinateAxes.js';
+import { t } from '../../i18n/i18n.js';
 import {
     calculatePositions as sharedCalculatePositions,
     computeVisualZScale
@@ -181,13 +182,13 @@ export class CoarseGenerator {
         if (!(spacing > 0)) {
             spacing = (ctx.skinMin / 10) * o.cellsPerSpacing;
             spacingSource = 'skin';
-            notes.push(`${axisLabel}: шаг станций определить нельзя, размер ячейки взят от скин-слоя`);
+            notes.push(t('{0}: шаг станций определить нельзя, размер ячейки взят от скин-слоя', t(axisLabel)));
         }
 
         const wanted = spacing / o.cellsPerSpacing;
         const target = clamp(wanted, o.minCellSize, o.maxCellSize);
         if (Math.abs(target - wanted) > 1) {
-            notes.push(`${axisLabel}: целевой размер ячейки ограничен до ${(target / 1000).toFixed(1)} км`);
+            notes.push(t('{0}: целевой размер ячейки ограничен до {1} км', t(axisLabel), (target / 1000).toFixed(1)));
         }
 
         const coreExtent = Math.max(range * o.padding, target);
@@ -198,10 +199,10 @@ export class CoarseGenerator {
         const skinMargin = ctx.boundaryDistance;
         const sideMargin = Math.min(skinMargin, sideMarginLimit);
         if (skinMargin > sideMargin + 1) {
-            notes.push(
-                `${axisLabel}: боковая область ограничена до ${(sideMargin / 1000).toFixed(1)} км ` +
-                `(по скин-слою было бы ${(skinMargin / 1000).toFixed(1)} км)`
-            );
+            notes.push(t(
+                '{0}: боковая область ограничена до {1} км (по скин-слою было бы {2} км)',
+                t(axisLabel), (sideMargin / 1000).toFixed(1), (skinMargin / 1000).toFixed(1)
+            ));
         }
 
         const coreHalf = Math.max(1, Math.ceil(coreExtent / 2 / target));
@@ -213,8 +214,10 @@ export class CoarseGenerator {
         const minEven = o.minCells + (o.minCells % 2);
 
         if (nCells > maxEven) {
-            notes.push(`${axisLabel}: нужно ${nCells} ячеек, ограничено до ${maxEven}` +
-                ` — ячейка ядра будет крупнее целевой`);
+            notes.push(t(
+                '{0}: нужно {1} ячеек, ограничено до {2} — ячейка ядра будет крупнее целевой',
+                t(axisLabel), nCells, maxEven
+            ));
             nCells = maxEven;
         }
         if (nCells < minEven) nCells = minEven;
@@ -237,14 +240,14 @@ export class CoarseGenerator {
         const maxEven = o.maxCells - (o.maxCells % 2);
         const minEven = o.minCells + (o.minCells % 2);
         if (nCells > maxEven) {
-            notes.push(`${axisLabel}: нужно ${nCells} ячеек, ограничено до ${maxEven}`);
+            notes.push(t('{0}: нужно {1} ячеек, ограничено до {2}', t(axisLabel), nCells, maxEven));
             nCells = maxEven;
         }
         if (nCells < minEven) nCells = minEven;
-        notes.push(
-            `${axisLabel}: боковая область ограничена до ${(sideMargin / 1000).toFixed(1)} км ` +
-            `(не более глубины модели; без этого ограничения было бы ${(axis.sideMargin / 1000).toFixed(1)} км)`
-        );
+        notes.push(t(
+            '{0}: боковая область ограничена до {1} км (не более глубины модели; без этого ограничения было бы {2} км)',
+            t(axisLabel), (sideMargin / 1000).toFixed(1), (axis.sideMargin / 1000).toFixed(1)
+        ));
         return { ...axis, sideMargin, padHalf, nCells, sideMarginLimited: true };
     }
 
@@ -262,7 +265,7 @@ export class CoarseGenerator {
         if (!(skinMin > 0) || !(skinMax > 0)) {
             skinMin = this.skinDepth(o.rhoBackground, 10);
             skinMax = this.skinDepth(o.rhoBackground, 10000);
-            notes.push('Периоды в Profiles.dat не найдены, скин-слой взят для T = 10…10000 с');
+            notes.push(t('Периоды в Profiles.dat не найдены, скин-слой взят для T = 10…10000 с'));
         }
 
         const skinBoundaryDistance = o.boundarySkin * skinMax;
@@ -294,15 +297,15 @@ export class CoarseGenerator {
         const surveyDepthLimit = Math.min(skinTargetDepth, depthLimit);
         const targetDepth = Math.min(surveyDepthLimit, o.maxModelDepth);
         if (o.maxModelDepth < surveyDepthLimit - 1) {
-            notes.push(
-                `Z: глубина ограничена до ${(targetDepth / 1000).toFixed(1)} км — ` +
-                `предельная глубина исследования МТЗ (граница Мохо ~50 км, глубже мантия)`
-            );
+            notes.push(t(
+                'Z: глубина ограничена до {0} км — предельная глубина исследования МТЗ (граница Мохо ~50 км, глубже мантия)',
+                (targetDepth / 1000).toFixed(1)
+            ));
         } else if (skinTargetDepth > targetDepth + 1) {
-            notes.push(
-                `Z: глубина ограничена до ${(targetDepth / 1000).toFixed(1)} км ` +
-                `(по скин-слою было бы ${(skinTargetDepth / 1000).toFixed(1)} км)`
-            );
+            notes.push(t(
+                'Z: глубина ограничена до {0} км (по скин-слою было бы {1} км)',
+                (targetDepth / 1000).toFixed(1), (skinTargetDepth / 1000).toFixed(1)
+            ));
         }
 
         // Horizontal padding is also capped in proportion to the realistic model
@@ -337,13 +340,13 @@ export class CoarseGenerator {
             zFirstLayer = balancedFirst;
         }
         if (nZNeeded > maxZ) {
-            notes.push(`Z: нужно ${nZNeeded} слоёв, ограничено до ${maxZ}`);
+            notes.push(t('Z: нужно {0} слоёв, ограничено до {1}', nZNeeded, maxZ));
         }
         if (zFirstLayer > zFirstRaw + 0.5) {
-            notes.push(
-                `Z: первый слой увеличен с ${zFirstRaw} до ${zFirstLayer} м ` +
-                `для равномерной раскладки слоёв`
-            );
+            notes.push(t(
+                'Z: первый слой увеличен с {0} до {1} м для равномерной раскладки слоёв',
+                zFirstRaw, zFirstLayer
+            ));
         }
 
         const suggestion = {
@@ -604,10 +607,10 @@ export class CoarseGenerator {
             profilesStats?.yMin, profilesStats?.yMax,
         ].every(v => Number.isFinite(v));
         if (!coordsOK) {
-            throw new Error(
+            throw new Error(t(
                 'Не удалось определить координаты станций (xMin/xMax/yMin/yMax не число). ' +
                 'Проверьте Profiles.dat: ожидаются строки с ≥7 колонками "T code ... X Y Z".'
-            );
+            ));
         }
 
         // The UI only stores nX/nY/nZ and zFirstLayer. Recompute the
@@ -685,10 +688,10 @@ export class CoarseGenerator {
             .every(v => Number.isFinite(v)) &&
             [...xCells, ...yCells, ...zCells].every(v => Number.isFinite(v) && v > 0);
         if (!finiteOK) {
-            throw new Error(
+            throw new Error(t(
                 'Генерация сетки дала некорректные значения (NaN/Infinity). ' +
                 'Проверьте параметры: nX/nY/nZ, минимальный размер ячейки, фактор роста.'
-            );
+            ));
         }
 
         console.log(`[COARSE GENERATOR] Grid origin: X=${config.originX.toFixed(2)}, Y=${config.originY.toFixed(2)}, Z=${config.originZ.toFixed(2)}`);

@@ -13,10 +13,28 @@ import {
     compileDictionary,
     translateString,
     applyParams,
+    makeT,
 } from '../../front/js/i18n/i18nCore.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const dictKeys = Object.keys(dictionary);
+const CYRILLIC = /[\u0400-\u04FF]/;
+
+function walkJsFiles(dir) {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walkJsFiles(full));
+        else if (entry.name.endsWith('.js')) out.push(full);
+    }
+    return out;
+}
+
+function decodeJsLiteral(quote, body) {
+    // Исходники локальные и доверенные; Function корректно разворачивает
+    // \n, \', \", \uXXXX и остальные JS-escape так же, как парсер браузера.
+    return Function(`"use strict"; return ${quote}${body}${quote}`)();
+}
 
 /* ------------------------------ словарь ------------------------------ */
 
@@ -84,6 +102,16 @@ test('i18n: переводы не совпадают с русским текс�
         }
     }
     assert.deepEqual(suspicious, [], 'похоже на машинный пропуск перевода');
+});
+
+test('i18n: в переводах en/zh/ja нет кириллицы', () => {
+    const leaked = [];
+    for (const [ru, val] of Object.entries(dictionary)) {
+        for (const lang of ['en', 'zh', 'ja']) {
+            if (CYRILLIC.test(val[lang])) leaked.push(`${lang}: ${ru.slice(0, 60)} → ${val[lang].slice(0, 60)}`);
+        }
+    }
+    assert.deepEqual(leaked, [], 'в переводе остался русский текст');
 });
 
 test('i18n: терминология глоссария выдержана в обязательных парах', () => {
@@ -161,6 +189,60 @@ test('i18n: неизвестный текст остаётся как есть',
     assert.equal(translateString('', 'en', c), '');
 });
 
+test('i18n: русские значения внутри {N}-шаблонов переводятся рекурсивно', () => {
+    const c = compileDictionary(dictionary);
+    assert.equal(
+        translateString('Ошибка: Не удалось скачать файл', 'en', c),
+        'Error: Failed to download the file'
+    );
+    assert.equal(
+        translateString('X (north): боковая область ограничена до 2.0 км (по скин-слою было бы 5.0 км)', 'en', c),
+        'X (north): side margin limited to 2.0 km (skin depth would give 5.0 km)'
+    );
+    assert.equal(
+        translateString('Ошибка: Сервер вернул 502: Bad Gateway', 'en', c),
+        'Error: Server returned 502: Bad Gateway'
+    );
+    assert.equal(
+        translateString('Расчёт от 01.01.2026 · последняя', 'en', c),
+        'Computation dated 01.01.2026 · latest'
+    );
+
+    // t() получает параметры-значения отдельно от шаблона — они тоже должны
+    // переводиться, иначе внутри английской фразы остаётся русский error.message.
+    const tEn = makeT(() => 'en', c);
+    assert.equal(tEn('Ошибка: {0}', 'Не удалось скачать файл'), 'Error: Failed to download the file');
+    assert.equal(
+        tEn('Станция {0}: некорректные координаты в rx_locs (NaN/Infinity)', 'X1'),
+        'Station X1: invalid coordinates in rx_locs (NaN/Infinity)'
+    );
+    assert.equal(tEn('Ошибка: {0}', 'Server returned 502'), 'Error: Server returned 502');
+});
+
+test('i18n: динамические шаблоны не оставляют кириллицу в en/zh/ja', () => {
+    const c = compileDictionary(dictionary);
+    const samples = [
+        'Ошибка: Не удалось скачать файл',
+        'Ошибка: Сервер вернул 502: Bad Gateway',
+        'X (north): боковая область ограничена до 2.0 км (по скин-слою было бы 5.0 км)',
+        'Расчёт от 01.01.2026 · последняя',
+        'Видно 4 396 / 4 704 ячеек',
+        'Ячейка [X:1, Y:2, Z:0] · глубина 0–100 м · ρ = 100 Ом·м',
+        'расчёт 3 · Phoenix 1',
+        'Coarse.dat (сгенерирован, изменено 1 234 ячеек)',
+        'Старый архив (без версии) — 01.01.2026',
+        'Прочитано: 10 периодов, 4 станций',
+    ];
+    const leaked = [];
+    for (const lang of ['en', 'zh', 'ja']) {
+        for (const sample of samples) {
+            const out = translateString(sample, lang, c);
+            if (CYRILLIC.test(out)) leaked.push(`${lang}: ${sample} → ${out}`);
+        }
+    }
+    assert.deepEqual(leaked, [], 'в переводах шаблонов осталась кириллица');
+});
+
 test('i18n: applyParams подставляет параметры и бережёт лишние {N}', () => {
     assert.equal(applyParams('a {0} b {1}', ['X', 'Y']), 'a X b Y');
     assert.equal(applyParams('a {0} b', []), 'a {0} b');
@@ -195,6 +277,55 @@ test('i18n: текстовые узлы static HTML покрыты словар�
         }
     }
     assert.deepEqual(missing, [], 'эти строки не найдены в словаре');
+});
+
+test('i18n: переводимые атрибуты static HTML покрыты словарём', () => {
+    const c = compileDictionary(dictionary);
+    const pages = fs.readdirSync(path.join(HERE, '..', '..', 'front'))
+        .filter((name) => name.endsWith('.html'));
+    const missing = [];
+    for (const page of pages) {
+        let html = fs.readFileSync(path.join(HERE, '..', '..', 'front', page), 'utf8');
+        html = html.replace(/<script[\s\S]*?<\/script>/gi, ' ')
+                   .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+                   .replace(/<!--[\s\S]*?-->/g, ' ');
+        const attrRe = /\b(?:placeholder|title|aria-label|alt)\s*=\s*(["'])([\s\S]*?)\1/gi;
+        let m;
+        while ((m = attrRe.exec(html)) !== null) {
+            const value = m[2].replace(/\s+/g, ' ').trim();
+            if (!value || !CYRILLIC.test(value)) continue;
+            if (!c.normalized.has(value)) missing.push(`${page}: ${JSON.stringify(value.slice(0, 70))}`);
+        }
+    }
+    assert.deepEqual(missing, [], 'переводимые атрибуты не найдены в словаре');
+});
+
+test('i18n: все литеральные ключи вызовов t() из front/js есть в словаре', () => {
+    const jsDir = path.join(HERE, '..', '..', 'front', 'js');
+    const callRe = /\bt\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1\s*(?:,|\))/g;
+    const missing = [];
+    for (const file of walkJsFiles(jsDir)) {
+        if (file.includes(`${path.sep}i18n${path.sep}`)) continue;
+        const src = fs.readFileSync(file, 'utf8');
+        let m;
+        while ((m = callRe.exec(src)) !== null) {
+            const quote = m[1];
+            const body = m[2];
+            if (quote === '`' && body.includes('${')) continue;
+            const key = decodeJsLiteral(quote, body);
+            if (!CYRILLIC.test(key)) continue;
+            if (!dictionary[key]) {
+                const rel = path.relative(path.join(HERE, '..', '..'), file);
+                missing.push(`${rel}: ${JSON.stringify(key.slice(0, 80))}`);
+            }
+        }
+    }
+    assert.deepEqual(missing, [], 'в словаре нет ключей для вызовов t()');
+});
+
+test('i18n: в ключах словаря нет литеральных последовательностей \\n и \\t', () => {
+    const bad = dictKeys.filter((k) => k.includes('\\n') || k.includes('\\t'));
+    assert.deepEqual(bad, [], 'перенос строки в ключе должен быть реальным символом, а не двумя символами \\n');
 });
 
 test('i18n: LANGS и LANG_LABELS согласованы', () => {

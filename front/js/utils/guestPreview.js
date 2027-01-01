@@ -76,10 +76,10 @@ function disposeActiveViewer() {
 
 async function loadPreviewZip() {
     if (typeof fetch !== 'function') {
-        throw new Error('fetch недоступен');
+        throw new Error(t('fetch недоступен'));
     }
     if (typeof JSZip === 'undefined') {
-        throw new Error('JSZip не загружен');
+        throw new Error(t('JSZip не загружен'));
     }
     const response = await fetch(PREVIEW_ZIP_URL, { cache: 'no-store' });
     if (!response.ok) {

@@ -487,7 +487,7 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
 
         const solutionName = solutionData.name || 'Без названия';
         //const createdAtString = "01.03.2026";
-        const createdAtString =new Date(solutionData['create_date']).toLocaleString(undefined,{
+        const createdAtString = new Date(solutionData['create_date']).toLocaleString(getLocale(),{
             day: 'numeric',
             month: 'long',
             year: 'numeric',

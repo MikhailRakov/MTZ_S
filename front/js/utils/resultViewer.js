@@ -20,6 +20,7 @@ import {
 } from './gridUtils.js';
 import { createLegend, updateLegend, removeLegend, formatRho, isLogRhoInRange } from './colorScaleLegend.js';
 import { evaluateTransferAlpha, normalizeTransferFunction } from './rhoTransferFunction.js';
+import { t } from '../i18n/i18n.js';
 
 const TRANSFER_ALPHA_EPSILON = 1e-6;
 
@@ -178,7 +179,7 @@ export class ResultViewer {
     // === Инициализация 3D-сцены ===
     async init3DVisualization(containerElement, modelData) {
         if (!modelData || !modelData.rhoValues || typeof modelData.rhoValues.length !== 'number') {
-            throw new Error('modelData.rhoValues отсутствует или имеет неверный формат — обновите страницу (Ctrl+Shift+R), возможно браузер использует кэш старых модулей');
+            throw new Error(t('modelData.rhoValues отсутствует или имеет неверный формат — обновите страницу (Ctrl+Shift+R), возможно браузер использует кэш старых модулей'));
         }
 
         // Ленивая загрузка Three.js (~600 KB загружается только здесь)

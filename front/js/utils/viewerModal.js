@@ -236,16 +236,16 @@ export async function showModelViewer(modelOrLoader, options = {}) {
 
 function validateModelData(modelData) {
     if (!modelData || !modelData.rhoValues || typeof modelData.rhoValues.length !== 'number') {
-        throw new Error('Некорректный формат модели: отсутствует rhoValues');
+        throw new Error(t('Некорректный формат модели: отсутствует rhoValues'));
     }
     const nX = Number(modelData.nX);
     const nY = Number(modelData.nY);
     const nZ = Number(modelData.nZ);
     if (!(nX > 0) || !(nY > 0) || !(nZ > 0)) {
-        throw new Error('Некорректный формат модели: не заданы размеры сетки');
+        throw new Error(t('Некорректный формат модели: не заданы размеры сетки'));
     }
     if (!Array.isArray(modelData.xCells) || !Array.isArray(modelData.yCells) || !Array.isArray(modelData.zCells)) {
-        throw new Error('Некорректный формат модели: отсутствуют размеры ячеек');
+        throw new Error(t('Некорректный формат модели: отсутствуют размеры ячеек'));
     }
 }
 
@@ -329,7 +329,7 @@ function buildEditingToolbarHtml(modelData, defaultRho = 100) {
                     <input type="number" id="volume-edit-rho" min="0.01" step="any" value="${defaultRho}">
                     <span class="edit-unit">Ом·м</span>
                 </label>
-                <label class="edit-check settings-toggle" title="Применять кисть/выделение ко всей колонке по Z">
+                <label class="edit-check settings-toggle" title="${t('Применять кисть/выделение ко всей колонке по Z')}">
                     <input type="checkbox" id="volume-edit-column">
                     <span class="toggle-track"><span class="toggle-thumb"></span></span>
                     <span>вся колонка Z</span>
@@ -353,8 +353,8 @@ function buildEditingToolbarHtml(modelData, defaultRho = 100) {
             </div>
             <div class="edit-row">
                 <span class="edit-group-label">Фильтр ρ</span>
-                <span class="edit-range-hint">Настраивается кривой alpha(ρ) в панели под моделью</span>
-                <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-range-reset" title="Сбросить фильтр и показать весь диапазон сопротивлений">Показать весь диапазон</button>
+                <span class="edit-range-hint">${t('Настраивается кривой alpha(ρ) в панели под моделью')}</span>
+                <button type="button" class="btn btn-sm btn-secondary" id="volume-edit-range-reset" title="${t('Сбросить фильтр и показать весь диапазон сопротивлений')}">${t('Показать весь диапазон')}</button>
             </div>
             <div class="edit-row">
                 <button type="button" class="btn btn-sm" id="volume-edit-apply" disabled>Применить к выделенным</button>
@@ -402,9 +402,10 @@ function setupEditingPanel(viewer, modal, editing, modelData, callbacks = {}) {
             }
             const dTop = Math.round(info.depthTop).toLocaleString(getLocale());
             const dBot = Math.round(info.depthBottom).toLocaleString(getLocale());
-            hoverEl.textContent =
-                `Ячейка [X:${info.ix}, Y:${info.iy}, Z:${info.iz}] · ` +
-                `глубина ${dTop}–${dBot} м · ρ = ${formatRho(info.rho)} Ом·м`;
+            hoverEl.textContent = t(
+                'Ячейка [X:{0}, Y:{1}, Z:{2}] · глубина {3}–{4} м · ρ = {5} Ом·м',
+                info.ix, info.iy, info.iz, dTop, dBot, formatRho(info.rho)
+            );
         },
         onSelectionChanged: (n) => {
             applyBtn.disabled = n === 0;

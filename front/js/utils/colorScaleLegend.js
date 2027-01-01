@@ -4,6 +4,7 @@
  */
 
 import { colormaps } from './colormaps.js';
+import { getLocale } from '../i18n/i18n.js';
 
 // Float32-округление log10(rho) раньше могло вывести граничную ячейку
 // (ровно minRho или maxRho) за пределы диапазона и сделать её прозрачной.
@@ -120,8 +121,8 @@ export function updateLegend(legendEl, colorScale, logRho, valid, getAlpha) {
         stats = { visible, total };
         const visEl = legendEl.querySelector('.cs-visible');
         const totEl = legendEl.querySelector('.cs-total');
-        if (visEl) visEl.textContent = visible.toLocaleString();
-        if (totEl) totEl.textContent = total.toLocaleString();
+        if (visEl) visEl.textContent = visible.toLocaleString(getLocale());
+        if (totEl) totEl.textContent = total.toLocaleString(getLocale());
     }
     return stats;
 }

@@ -81,8 +81,8 @@ export function compileDictionary(dict) {
         if (!key || !val) continue;
         exact.set(key, val);
         const norm = collapseWs(key);
-        // При коллизии (два ключа совпадают после схлопывания) оставляем первый:
-        // словарь отсортирован по убыванию длины, т.е. выигрывает более конкретный.
+        // При коллизии (два ключа совпадают после схлопывания) остаётся первый
+        // по порядку в словаре — держите более конкретный ключ выше общего.
         if (!normalized.has(norm)) normalized.set(norm, val);
         if (PLACEHOLDER_RE.test(key)) {
             PLACEHOLDER_RE.lastIndex = 0;
@@ -128,14 +128,21 @@ export function applyParams(text, params) {
     });
 }
 
+const CYRILLIC_RE = /[\u0400-\u04FF]/;
+const MAX_GROUP_DEPTH = 3;
+
 /**
  * Перевести произвольный текст (в т.ч. с уже подставленными значениями).
+ * Значения, попавшие в плейсхолдеры {N}, тоже могут быть русскими строками
+ * (текст ошибки, подпись «Расчёт от …», статус) — их переводим рекурсивно,
+ * иначе внутри английского шаблона оставался бы русский обрывок.
  * @param {string} text
  * @param {string} lang - 'ru' | 'en' | 'zh' | 'ja'
  * @param {object} compiled - результат compileDictionary
+ * @param {number} [depth=0] - текущая глубина вложенности подстановок
  * @returns {string}
  */
-export function translateString(text, lang, compiled) {
+export function translateString(text, lang, compiled, depth = 0) {
     if (lang === 'ru' || !text) return text;
     if (!compiled) return text;
 
@@ -151,6 +158,15 @@ export function translateString(text, lang, compiled) {
             const m = re.exec(text);
             if (!m) continue;
             const params = m.slice(1, groups.length + 1);
+            if (depth < MAX_GROUP_DEPTH) {
+                for (let i = 0; i < params.length; i++) {
+                    const p = params[i];
+                    if (typeof p === 'string' && p.trim() && CYRILLIC_RE.test(p)) {
+                        const inner = translateString(p, lang, compiled, depth + 1);
+                        if (inner !== p) params[i] = inner;
+                    }
+                }
+            }
             return applyParams(hit, params);
         }
     }
@@ -180,6 +196,13 @@ export function makeT(getLang, compiled) {
         const lang = typeof getLang === 'function' ? getLang() : 'ru';
         if (lang === 'ru' || !compiled) return applyParams(ruText, params);
         const hit = translateString(ruText, lang, compiled);
-        return applyParams(hit, params);
+        // Параметр-значение может быть русской строкой (error.message, статус):
+        // переводим его отдельно, чтобы не получить «Error: Не удалось …».
+        const prepared = params.map((p) => (
+            typeof p === 'string' && p.trim() && CYRILLIC_RE.test(p)
+                ? translateString(p, lang, compiled, 1)
+                : p
+        ));
+        return applyParams(hit, prepared);
     };
 }

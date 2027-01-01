@@ -10,7 +10,7 @@
 // Распакованные .vtr сохраняются в IndexedDB с ключом, включающим ВЕРСИЮ —
 // одноимённые файлы разных запусков не перетирают друг друга.
 import { showVtrViewer } from './vtrViewer.js';
-import { getLocale } from '../i18n/i18n.js';
+import { t, getLocale } from '../i18n/i18n.js';
 import { escapeHtml } from './html.js';
 
 const DB_NAME = 'mtz_solutions';
@@ -230,10 +230,13 @@ function renderVersionSelect() {
     versions.forEach((v, idx) => {
         const opt = document.createElement('option');
         opt.value = String(idx);
+        const date = formatVersionDate(v.last_modified);
         const label = v.legacy
-            ? `Старый архив (без версии) — ${formatVersionDate(v.last_modified)}`
-            : `Расчёт от ${formatVersionDate(v.last_modified)}`;
-        opt.textContent = idx === 0 ? `${label} · последняя` : label;
+            ? t('Старый архив (без версии) — {0}', date)
+            : t('Расчёт от {0}', date);
+        // Готовую подпись подставляем в шаблон «{0} · последняя» уже переведённой,
+        // иначе в английском останется русская группа {0}.
+        opt.textContent = idx === 0 ? t('{0} · последняя', label) : label;
         select.appendChild(opt);
     });
     select.disabled = versions.length === 0;
@@ -479,8 +482,10 @@ async function extractZip() {
 
         if (failed > 0 && saved === 0) {
             setStatus('Кэш браузера недоступен — файлы будут загружаться с сервера по запросу', true);
+        } else if (failed > 0) {
+            setStatus(t('Версия распакована: файлов {0} (в кэш сохранено {1}). Они сохранены в хранилище браузера.', entries.length, saved));
         } else {
-            setStatus(`Версия распакована: файлов ${entries.length}${failed > 0 ? ` (в кэш сохранено ${saved})` : ''}. Они сохранены в хранилище браузера.`);
+            setStatus(t('Версия распакована: файлов {0}. Они сохранены в хранилище браузера.', entries.length));
         }
         renderVtrList();
     } catch (error) {

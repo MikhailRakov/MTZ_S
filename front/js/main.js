@@ -265,7 +265,7 @@ if (elements.createSolutionForm) {
             if (!response.ok) {
                 const errorText = await response.text();
                 console.error(`[CREATE SOLUTION] Ошибка от API:`, response.status, errorText);
-                throw new Error(`Ошибка сервера: ${response.status}`);
+                throw new Error(t('Ошибка сервера: {0}', response.status));
             }
 
             const newSolution = await response.json();
@@ -334,7 +334,7 @@ window.requestDownload = async function(s3Key) {
     
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Сервер вернул ${res.status}: ${errText}`);
+      throw new Error(t('Сервер вернул {0}: {1}', res.status, errText));
     }
     
     const { download_url } = await res.json();
@@ -439,7 +439,9 @@ initCoarseGenerator();
             consumersEl.textContent = consumers;
             if (pendingEl) pendingEl.textContent = totalPending;
             if (breakdownEl) {
-                breakdownEl.textContent = `расчёт ${calcPending} · Phoenix ${phoenixPending}`;
+                // #queue-stats-breakdown помечен data-i18n="skip" (наблюдатель его
+                // не переводит), поэтому строку переводим явно через t().
+                breakdownEl.textContent = t('расчёт {0} · Phoenix {1}', calcPending, phoenixPending);
             }
 
             // Обновляем состояние виджета
@@ -449,7 +451,7 @@ initCoarseGenerator();
             } else {
                 widget.classList.add('queue-offline');
             }
-            widget.title = `Расчёт: ${calcPending} задач, ${consumers} серверов · Phoenix: ${phoenixPending} задач`;
+            widget.title = t('Расчёт: {0} задач, {1} серверов · Phoenix: {2} задач', calcPending, consumers, phoenixPending);
 
         } catch (error) {
             console.warn('[QUEUE STATS] Failed to fetch:', error.message);
