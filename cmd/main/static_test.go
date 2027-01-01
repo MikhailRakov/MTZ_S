@@ -17,6 +17,9 @@ func TestFrontPathBlocked(t *testing.T) {
 		"/front/.git/config",
 		"/front/README.md",
 		"/front/js/main.go",
+		// Архив предпросмотра отдаётся отдельным маршрутом /preview.zip,
+		// а не через /front/* (расширение .zip в белый список не входит).
+		"/front/preview.zip",
 		"/front/",
 	}
 	for _, p := range blocked {
@@ -27,7 +30,6 @@ func TestFrontPathBlocked(t *testing.T) {
 
 	allowed := []string{
 		"/front/index.html",
-		"/front/login.html",
 		"/front/dashboard.html",
 		"/front/js/main.js",
 		"/front/js/utils/html.js",

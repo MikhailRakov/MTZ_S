@@ -145,8 +145,21 @@ func main() {
 		}
 	}
 	router.GET("/", serveHTMLNoCache("front/index.html"))
-	router.GET("/login.html", serveHTMLNoCache("front/login.html"))
+	// Отдельная страница login.html больше не используется: авторизация
+	// встроена в dashboard.html. Старые закладки перенаправляем на дашборд.
+	router.GET("/login.html", func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+		http.Redirect(w, r, "/dashboard.html", http.StatusMovedPermanently)
+	})
 	router.GET("/dashboard.html", serveHTMLNoCache("front/dashboard.html"))
+
+	// Публичное превью 3D-модели для неавторизованных пользователей на
+	// dashboard.html (архив .vtr-файлов в front/preview.zip). Отдаём отдельным
+	// маршрутом, а не расширением .zip в белом списке /front/*.
+	router.GET("/preview.zip", func(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		http.ServeFile(w, r, "front/preview.zip")
+	})
 
 	///icon
 

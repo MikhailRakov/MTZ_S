@@ -177,7 +177,7 @@ test('i18n: отступы внутри текстового узла сохра
 /* ------------------- полнота: статичная разметка ------------------- */
 
 test('i18n: текстовые узлы static HTML покрыты словарём', () => {
-    const pages = ['dashboard.html', 'login.html', 'index.html', 'coarse-generator.html', 'mesh.html'];
+    const pages = ['dashboard.html', 'index.html', 'coarse-generator.html', 'mesh.html'];
     const missing = [];
     for (const page of pages) {
         const file = path.join(HERE, '..', '..', 'front', page);

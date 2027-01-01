@@ -4,7 +4,7 @@ import "net/http"
 
 // contentSecurityPolicy ограничивает источники скриптов, стилей, картинок и
 // сетевых запросов. 'unsafe-inline' для script-src/style-src пока необходим:
-// в index.html/login.html/coarse-generator.html есть инлайн-скрипты, а в
+// в index.html/dashboard.html/coarse-generator.html есть инлайн-скрипты, а в
 // разметке — инлайн-стили. Внешние источники — только те, что реально
 // используются: Firebase JS SDK (gstatic), three.js (jsdelivr), JSZip и
 // FileSaver (cdnjs). connect-src покрывает Firebase Auth (googleapis/google.com),

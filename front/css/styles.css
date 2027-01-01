@@ -3962,6 +3962,120 @@ select option {
     }
 }
 
+/* === Встроенная авторизация на dashboard.html (вместо login.html) === */
+.google-login-btn {
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 12px;
+    white-space: nowrap;
+}
+
+.google-login-btn svg {
+    flex: 0 0 auto;
+    display: block;
+}
+
+.login-error {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: max-content;
+    max-width: min(360px, 80vw);
+    margin: 0;
+    z-index: var(--z-dropdown);
+}
+
+/* === Гостевой режим: предпросмотр 3D-модели из preview.zip === */
+body.guest-mode .block-left,
+body.guest-mode #solution-details-placeholder,
+body.guest-mode #solution-details-container,
+body.guest-mode #file-upload-section,
+body.guest-mode #solution-files-container,
+body.guest-mode #ready-solution-container {
+    display: none !important;
+}
+
+.guest-preview-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-md);
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+.guest-preview-header h3 {
+    margin: 0 0 var(--spacing-sm);
+    color: var(--color-text-primary);
+    font-size: var(--text-xl);
+}
+
+.guest-preview-header p {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+}
+
+.guest-preview-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.guest-preview-model-label {
+    color: var(--color-text-secondary);
+    font-size: var(--text-sm);
+}
+
+.guest-preview-model-select {
+    min-height: 34px;
+    padding: 5px 8px;
+    background: var(--color-bg-tertiary);
+    border-radius: var(--radius-md);
+}
+
+.guest-preview-status {
+    color: var(--color-text-tertiary);
+    font-size: var(--text-sm);
+}
+
+.guest-preview-status--error {
+    color: var(--color-danger);
+}
+
+.guest-preview-hint {
+    margin: 0;
+    color: var(--color-text-tertiary);
+    font-size: var(--text-sm);
+}
+
+.guest-preview-viewer .viewer-3d-wrap,
+.guest-preview-3d-wrap {
+    height: clamp(360px, 62vh, 760px);
+    min-height: 320px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: #0a0a0f;
+}
+
+@media (max-width: 768px) {
+    .google-login-btn {
+        padding: 6px 8px;
+    }
+
+    .google-login-btn-label {
+        display: none;
+    }
+
+    .guest-preview-viewer .viewer-3d-wrap,
+    .guest-preview-3d-wrap {
+        height: clamp(300px, 55vh, 560px);
+        min-height: 260px;
+    }
+}
+
 @media print {
     body {
         height: auto;

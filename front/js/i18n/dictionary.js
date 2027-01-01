@@ -504,6 +504,12 @@ export const dictionary = {
   "км": { en: "km", zh: "公里", ja: "km" },
   "м": { en: "m", zh: "米", ja: "m" },
   "С": { en: "N", zh: "北", ja: "北" },
+  "Предпросмотр 3D-модели": { en: "3D Model Preview", zh: "3D 模型预览", ja: "3D モデルのプレビュー" },
+  "Войдите, чтобы создавать решения и запускать расчёт. Ниже — пример 3D-модели.": { en: "Sign in to create solutions and start calculations. Below is a sample 3D model.", zh: "登录以创建方案并启动计算。下方是 3D 模型示例。", ja: "サインインしてソリューションを作成し計算を開始してください。下に 3D モデルの例を示します。" },
+  "Модель": { en: "Model", zh: "模型", ja: "モデル" },
+  "Загрузка модели…": { en: "Loading model…", zh: "正在加载模型…", ja: "モデルを読み込み中…" },
+  "Не удалось загрузить предпросмотр: {0}": { en: "Failed to load the preview: {0}", zh: "预览加载失败：{0}", ja: "プレビューの読み込みに失敗しました: {0}" },
+  "Файл {0} не найден в архиве": { en: "File {0} was not found in the archive", zh: "压缩包中未找到文件 {0}", ja: "アーカイブにファイル {0} が見つかりません" },
 };
 
 export default dictionary;
