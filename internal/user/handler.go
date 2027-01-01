@@ -894,8 +894,10 @@ func (h *handler) GetSolutionStatus(w http.ResponseWriter, r *http.Request, ps h
 
 	// Статус задачи в Firestore мог остаться pending: воркеры пишут только
 	// status.json. Синхронизируем запись, чтобы лимит и очередь освобождались
-	// сразу, не дожидаясь следующей попытки загрузки.
-	h.syncTaskFromSolutionStatus(r.Context(), uid, solutionID, body)
+	// сразу, не дожидаясь следующей попытки загрузки. Делаем это в фоне:
+	// ответ клиенту не должен ждать транзакцию Firestore (до 5 с), иначе
+	// polling статуса может обрываться по клиентскому таймауту.
+	go h.syncTaskFromSolutionStatus(r.Context(), uid, solutionID, body)
 
 	// 6. Возвращаем статус как есть (предполагаем, что это валидный JSON)
 	w.Header().Set("Content-Type", "application/json")

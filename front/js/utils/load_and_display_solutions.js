@@ -3,6 +3,9 @@ import { apiCall, apiCallWithTimeout } from './api.js';
 import { escapeHtml } from './html.js';
 
 const PAGE_SIZE = 5; // Загружаем по 5 решений за раз
+// Должно быть больше серверного бюджета (3 с S3 + 5 с синхронизации Firestore),
+// иначе статус не успевает вернуться и браузер бросает AbortError.
+const STATUS_FETCH_TIMEOUT_MS = 12000;
 
 export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
     solutionsListPlaceholder, solutionDetailsContainer, solutionDetailsPlaceholder, fileUploadSection) {
@@ -74,7 +77,7 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                 try {
                     const statusData = await apiCallWithTimeout(
                         `/api/users/self/solutions/${solution.id}/status`,
-                        'GET', null, {}, idToken, 5000
+                        'GET', null, {}, idToken, STATUS_FETCH_TIMEOUT_MS
                     );
                     return { ...solution, status: statusData };
                 } catch (error) {
