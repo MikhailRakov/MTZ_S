@@ -55,11 +55,17 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
         solutionsListContainer.innerHTML = `
             <h3>Ваши решения:</h3>
             <div class="solutions-search-wrap">
+                <button type="button" class="solutions-search-toggle" aria-label="Поиск решений" title="Поиск решений" aria-expanded="false">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"></circle>
+                        <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+                    </svg>
+                </button>
                 <input type="search" class="solutions-search-input" placeholder="Поиск по названию..."
                        aria-label="Поиск решений" autocomplete="off">
             </div>
             <div class="solutions-list" id="solutions-list-inner"></div>
-            ${hasMore ? `<button type="button" class="btn btn-secondary solutions-load-more-btn" style="width:100%;margin-top:var(--spacing-sm);min-height:44px;">
+            ${hasMore ? `<button type="button" class="btn btn-secondary solutions-load-more-btn">
                 Загрузить ещё (${allSolutions.length - PAGE_SIZE} из ${allSolutions.length})
             </button>` : ''}
         `;
@@ -67,6 +73,7 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
         const listInner = solutionsListContainer.querySelector('#solutions-list-inner');
         const loadMoreBtn = solutionsListContainer.querySelector('.solutions-load-more-btn');
         const searchInput = solutionsListContainer.querySelector('.solutions-search-input');
+        const searchToggle = solutionsListContainer.querySelector('.solutions-search-toggle');
 
         // Рендер порции решений с lazy-fetch статусов
         async function renderBatch(startIdx, count) {
@@ -122,6 +129,11 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
                         b.removeAttribute("style");
                     });
                     button.classList.add('selected');
+                    // На мобильном список — горизонтальная лента: выбранная
+                    // кнопка должна остаться видимой (прокручиваем её в центр).
+                    try {
+                        button.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                    } catch (_) { /* старые браузеры без поддержки опций */ }
 
                     const solutionID = e.target.closest('.solution-btn').getAttribute('data-solution-id');
                     console.log(`[SOLUTIONS] Выбрано решение с ID: ${solutionID}`);
@@ -133,40 +145,71 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
         // Первая порция
         await renderBatch(0, visibleCount);
 
+        // Фильтрация списка по названию (вызывается из debounce-обработчика)
+        const applySearchFilter = (rawQuery) => {
+            const query = String(rawQuery || '').trim().toLowerCase();
+            const items = listInner.querySelectorAll('.solution-item');
+            let visibleItems = 0;
+            items.forEach(item => {
+                const name = item.querySelector('.solution-name')?.textContent?.toLowerCase() || '';
+                const matches = !query || name.includes(query);
+                item.style.display = matches ? '' : 'none';
+                if (matches) visibleItems++;
+            });
+            // Скрываем кнопку «Загрузить ещё» при активном поиске
+            if (loadMoreBtn) {
+                loadMoreBtn.style.display = query ? 'none' : '';
+            }
+            // Показываем сообщение если ничего не найдено
+            let noResults = listInner.querySelector('.solutions-no-results');
+            if (visibleItems === 0 && query) {
+                if (!noResults) {
+                    noResults = document.createElement('p');
+                    noResults.className = 'solutions-no-results';
+                    noResults.style.cssText = 'padding:var(--spacing-md);color:var(--color-text-tertiary);text-align:center;';
+                    listInner.appendChild(noResults);
+                }
+                noResults.textContent = `Ничего не найдено по запросу «${String(rawQuery).trim()}»`;
+                noResults.style.display = '';
+            } else if (noResults) {
+                noResults.style.display = 'none';
+            }
+        };
+
         // Debounce-поиск по названию решений (300ms)
         let searchTimer = null;
         if (searchInput) {
             searchInput.addEventListener('input', () => {
                 if (searchTimer) clearTimeout(searchTimer);
                 searchTimer = setTimeout(() => {
-                    const query = searchInput.value.trim().toLowerCase();
-                    const items = listInner.querySelectorAll('.solution-item');
-                    let visibleItems = 0;
-                    items.forEach(item => {
-                        const name = item.querySelector('.solution-name')?.textContent?.toLowerCase() || '';
-                        const matches = !query || name.includes(query);
-                        item.style.display = matches ? '' : 'none';
-                        if (matches) visibleItems++;
-                    });
-                    // Скрываем кнопку «Загрузить ещё» при активном поиске
-                    if (loadMoreBtn) {
-                        loadMoreBtn.style.display = query ? 'none' : '';
-                    }
-                    // Показываем сообщение если ничего не найдено
-                    let noResults = listInner.querySelector('.solutions-no-results');
-                    if (visibleItems === 0 && query) {
-                        if (!noResults) {
-                            noResults = document.createElement('p');
-                            noResults.className = 'solutions-no-results';
-                            noResults.style.cssText = 'padding:var(--spacing-md);color:var(--color-text-tertiary);text-align:center;';
-                            listInner.appendChild(noResults);
-                        }
-                        noResults.textContent = `Ничего не найдено по запросу «${searchInput.value.trim()}»`;
-                        noResults.style.display = '';
-                    } else if (noResults) {
-                        noResults.style.display = 'none';
-                    }
+                    searchTimer = null;
+                    applySearchFilter(searchInput.value);
                 }, 300);
+            });
+        }
+
+        // На узком экране поиск свёрнут в кнопку-иконку в ленте решений:
+        // экономим высоту экрана, не теряя поиск по названию.
+        if (searchToggle && searchInput) {
+            const searchWrap = searchToggle.closest('.solutions-search-wrap');
+            searchToggle.addEventListener('click', () => {
+                const open = searchWrap.classList.toggle('is-open');
+                searchToggle.setAttribute('aria-expanded', String(open));
+                if (open) {
+                    searchInput.focus();
+                    try {
+                        searchInput.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                    } catch (_) { /* ignore */ }
+                } else {
+                    if (searchTimer) {
+                        clearTimeout(searchTimer);
+                        searchTimer = null;
+                    }
+                    if (searchInput.value) {
+                        searchInput.value = '';
+                        applySearchFilter('');
+                    }
+                }
             });
         }
 
@@ -193,7 +236,7 @@ export async function loadAndDisplaySolutions(idToken, solutionsListContainer,
 
         // Если детали еще не отображены, показываем placeholder
         if (solutionDetailsContainer.classList.contains('hidden')) {
-            solutionDetailsPlaceholder.textContent = 'Выберите решение из списка слева.';
+            solutionDetailsPlaceholder.textContent = 'Выберите решение из списка.';
             solutionDetailsPlaceholder.classList.remove('hidden');
         }
 

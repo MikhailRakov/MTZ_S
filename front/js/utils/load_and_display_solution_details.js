@@ -430,6 +430,11 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
     stopStatusPolling();
     detailsContainerEl = solutionDetailsContainer;
 
+    // На мобильном правая панель — единственная прокручиваемая область:
+    // новое решение показываем с его шапки, а не с места прокрутки старого.
+    const rightPane = solutionDetailsContainer.closest?.('.block-right');
+    if (rightPane) rightPane.scrollTop = 0;
+
     setCurrentSolutionID(solutionID);
     const elements = {
         //solutionDetailsView,

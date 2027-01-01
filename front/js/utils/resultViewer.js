@@ -138,6 +138,7 @@ export class ResultViewer {
         // === Оптимизации для мобильных / больших моделей ===
         this._isMobile = ResultViewer._detectMobile();
         this._resizeTimer = null;
+        this._resizeObserver = null;
         this._lastRaycastTime = 0;
         this._raycastThrottleMs = this._isMobile ? 50 : 16; // 20 fps на мобильных, 60 на десктопе
         this._animationId = null;
@@ -262,6 +263,8 @@ export class ResultViewer {
         const handleResize = () => {
             if (this._resizeTimer) clearTimeout(this._resizeTimer);
             this._resizeTimer = setTimeout(() => {
+                this._resizeTimer = null;
+                if (!this.renderer || !containerElement.isConnected) return;
                 const newWidth = containerElement.clientWidth;
                 const newHeight = containerElement.clientHeight;
                 if (newWidth > 0 && newHeight > 0) {
@@ -274,6 +277,12 @@ export class ResultViewer {
         };
         window.addEventListener('resize', handleResize);
         this.resizeHandler = handleResize;
+        // Поворот телефона, показ/скрытие адресной строки и переход модалки
+        // в полноэкранный режим меняют размер контейнера без window.resize.
+        if (typeof ResizeObserver !== 'undefined') {
+            this._resizeObserver = new ResizeObserver(handleResize);
+            this._resizeObserver.observe(containerElement);
+        }
     }
 
     // Кэшируем центры, размеры и log10(rho) для всех ячеек — чтобы
@@ -1184,6 +1193,10 @@ export class ResultViewer {
             clearTimeout(this._resizeTimer);
             this._resizeTimer = null;
         }
+        if (this._resizeObserver) {
+            this._resizeObserver.disconnect();
+            this._resizeObserver = null;
+        }
         if (this.renderer) this.renderer.dispose();
         if (this.controls) this.controls.dispose();
         if (this.modelMesh) {
@@ -1217,6 +1230,7 @@ export class ResultViewer {
         this.modelMesh = null;
         this.wireframeMesh = null;
         if (this.resizeHandler) window.removeEventListener('resize', this.resizeHandler);
+        this.resizeHandler = null;
     }
 }
 
