@@ -94,11 +94,11 @@ export async function showModelViewer(modelOrLoader, options = {}) {
                         <button class="viewer-reset-btn" id="settings-reset" type="button">Сбросить настройки</button>
                     </div>
                 </aside>
+                <div id="model-viewer-stats" class="vtr-stats">
+                    <p style="color: var(--color-text-tertiary);">Загрузка модели…</p>
+                </div>
             </div>
             <div id="model-viewer-edit-host"></div>
-            <div id="model-viewer-stats" class="vtr-stats">
-                <p style="color: var(--color-text-tertiary);">Загрузка модели…</p>
-            </div>
         </div>
     `;
 

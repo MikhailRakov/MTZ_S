@@ -10,6 +10,8 @@
  *    MutationObserver — новые узлы переводятся сразу, без перезагрузки;
  *  - выбранный язык хранится в localStorage('mtz_lang'), при следующем заходе
  *    применяется автоматически; по умолчанию — язык браузера (или русский).
+ *  - переключение языка не перезагружает страницу: уже отрисованные через t()
+ *    строки распознаются по обратному словарю и переводятся на месте.
  *
  * Публичный API: setLanguage / getLanguage / onChange / t / mountLanguageSelector.
  */
@@ -63,6 +65,13 @@ function shouldSkip(node) {
     return false;
 }
 
+/** Восстановить русский исходник для узла, отрисованного через t() на другом языке. */
+function recoverSourceText(raw) {
+    if (!raw || !raw.trim()) return raw;
+    const recovered = translateString(raw, 'ru', compiled);
+    return recovered !== raw ? recovered : raw;
+}
+
 function translateTextNode(node) {
     if (shouldSkip(node)) return;
     const raw = node.nodeValue;
@@ -70,8 +79,8 @@ function translateTextNode(node) {
 
     let base;
     if (!originalText.has(node)) {
-        base = raw;
-        originalText.set(node, raw);
+        base = recoverSourceText(raw);
+        originalText.set(node, base);
     } else {
         base = originalText.get(node);
         // JS мог сам поменять текст узла после того, как мы его перевели
@@ -80,7 +89,7 @@ function translateTextNode(node) {
         // исходником, иначе узел навсегда «залипнет» на старом переводе.
         const currentTranslation = translateString(base, currentLang, compiled);
         if (raw !== base && raw !== currentTranslation) {
-            base = raw;
+            base = recoverSourceText(raw);
             originalText.set(node, base);
         }
     }
@@ -97,13 +106,13 @@ function translateElementAttrs(el) {
     for (const attr of TRANSLATABLE_ATTRS) {
         const raw = el.getAttribute && el.getAttribute(attr);
         if (!raw) continue;
-        if (!(attr in store)) store[attr] = raw;
+        if (!(attr in store)) store[attr] = recoverSourceText(raw);
         let base = store[attr];
         // Аналогично translateTextNode: JS мог переписать атрибут (placeholder,
         // title) уже после перевода — принимаем новое значение за исходник.
         const currentTranslation = translateString(base, currentLang, compiled);
         if (raw !== base && raw !== currentTranslation) {
-            base = raw;
+            base = recoverSourceText(raw);
             store[attr] = base;
         }
         const next = translateString(base, currentLang, compiled);

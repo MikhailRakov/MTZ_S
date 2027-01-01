@@ -243,6 +243,50 @@ test('i18n: динамические шаблоны не оставляют ки
     assert.deepEqual(leaked, [], 'в переводах шаблонов осталась кириллица');
 });
 
+test('i18n: живые переключения переводят уже отрисованный текст через обратную таблицу', () => {
+    const c = compileDictionary(dictionary);
+    const samples = [
+        'Видно 4 396 / 4 704 ячеек',
+        'Ошибка: Не удалось скачать файл',
+        'Расчёт от 01.01.2026 · последняя',
+        'Coarse.dat (сгенерирован, изменено 1 234 ячеек)',
+    ];
+    const sequence = ['en', 'zh', 'ja', 'ru', 'en'];
+    const bad = [];
+    for (const sample of samples) {
+        let current = sample;
+        for (const lang of sequence) {
+            current = translateString(current, lang, c);
+            if (lang === 'ru') {
+                if (current !== sample) bad.push(`ru: ${sample} → ${current}`);
+            } else if (CYRILLIC.test(current) || current === sample) {
+                bad.push(`${lang}: ${sample} → ${current}`);
+            }
+        }
+    }
+    assert.deepEqual(bad, [], 'переключение языка без перезагрузки оставило старый перевод');
+});
+
+test('i18n: обратный перевод шаблонов сохраняет параметры и переводит вложенный текст', () => {
+    const c = compileDictionary(dictionary);
+    assert.equal(
+        translateString('Error: Failed to download the file', 'ru', c),
+        'Ошибка: Не удалось скачать файл'
+    );
+    assert.equal(
+        translateString('Error: Failed to download the file', 'zh', c),
+        '错误：文件下载失败'
+    );
+    assert.equal(
+        translateString('Showing 4 396 / 4 704 cells', 'ja', c),
+        '4 396 / 4 704 セルを表示'
+    );
+    assert.equal(
+        translateString('Computation dated 01.01.2026 · latest', 'ru', c),
+        'Расчёт от 01.01.2026 · последняя'
+    );
+});
+
 test('i18n: applyParams подставляет параметры и бережёт лишние {N}', () => {
     assert.equal(applyParams('a {0} b {1}', ['X', 'Y']), 'a X b Y');
     assert.equal(applyParams('a {0} b', []), 'a {0} b');
@@ -331,4 +375,74 @@ test('i18n: в ключах словаря нет литеральных пос�
 test('i18n: LANGS и LANG_LABELS согласованы', () => {
     assert.deepEqual(LANGS, ['ru', 'en', 'zh', 'ja']);
     for (const l of LANGS) assert.ok(LANG_LABELS[l], `нет подписи для ${l}`);
+});
+
+test('i18n: setLanguage переводит уже отрисованный через t() DOM без перезагрузки', async () => {
+    const { setLanguage } = await import('../../front/js/i18n/i18n.js');
+
+    const makeEl = (tag = 'div', attrs = {}) => ({
+        nodeType: 1,
+        tagName: tag.toUpperCase(),
+        children: [],
+        _attrs: { ...attrs },
+        closest() { return null; },
+        getAttribute(name) {
+            return Object.prototype.hasOwnProperty.call(this._attrs, name) ? this._attrs[name] : null;
+        },
+        setAttribute(name, value) { this._attrs[name] = String(value); },
+        appendText(value) {
+            const text = { nodeType: 3, nodeValue: value, parentElement: this };
+            this.children.push(text);
+            return text;
+        },
+    });
+    const body = makeEl('body');
+    const textHost = makeEl('span');
+    const textNode = textHost.appendText('Showing 4 396 / 4 704 cells');
+    const attrHost = makeEl('div', { title: 'Computation dated 01.01.2026 · latest' });
+    body.children.push(textHost, attrHost);
+
+    const prevDoc = globalThis.document;
+    const prevFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+    globalThis.document = {
+        title: 'MTZ',
+        documentElement: { lang: '' },
+        body,
+        querySelectorAll: () => [],
+        createTreeWalker(root, _what, filter) {
+            const nodes = [];
+            const walk = (node) => {
+                if (node !== root) {
+                    const verdict = filter.acceptNode(node);
+                    if (verdict === globalThis.NodeFilter.FILTER_REJECT) return;
+                    if (verdict === globalThis.NodeFilter.FILTER_ACCEPT) nodes.push(node);
+                }
+                for (const child of node.children || []) walk(child);
+            };
+            walk(root);
+            let i = 0;
+            return { nextNode: () => nodes[i++] || null };
+        },
+    };
+
+    try {
+        setLanguage('en', { persist: false });
+        setLanguage('zh', { persist: false });
+        assert.equal(textNode.nodeValue, '可见 4 396 / 4 704 个单元');
+        assert.equal(attrHost.getAttribute('title'), '计算时间 01.01.2026 · 最新');
+
+        setLanguage('ru', { persist: false });
+        assert.equal(textNode.nodeValue, 'Видно 4 396 / 4 704 ячеек');
+        assert.equal(attrHost.getAttribute('title'), 'Расчёт от 01.01.2026 · последняя');
+
+        setLanguage('en', { persist: false });
+        assert.equal(textNode.nodeValue, 'Showing 4 396 / 4 704 cells');
+        assert.equal(attrHost.getAttribute('title'), 'Computation dated 01.01.2026 · latest');
+    } finally {
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+        if (prevFilter === undefined) delete globalThis.NodeFilter;
+        else globalThis.NodeFilter = prevFilter;
+    }
 });
