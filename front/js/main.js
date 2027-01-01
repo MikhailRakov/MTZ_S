@@ -439,8 +439,8 @@ initCoarseGenerator();
             consumersEl.textContent = consumers;
             if (pendingEl) pendingEl.textContent = totalPending;
             if (breakdownEl) {
-                // #queue-stats-breakdown помечен data-i18n="skip" (наблюдатель его
-                // не переводит), поэтому строку переводим явно через t().
+                // Строку собираем через t(); наблюдатель запоминает русский
+                // исходник и сам переводит её при переключении языка.
                 breakdownEl.textContent = t('расчёт {0} · Phoenix {1}', calcPending, phoenixPending);
             }
 
