@@ -106,7 +106,7 @@ export function destroyStationMap() {
  * @returns {{value: number, label: string}[]}
  */
 export function buildCurveOptions(curvesList) {
-    const opts = [{ value: -1, label: 'Все кривые' }];
+    const opts = [{ value: -1, label: t('Все кривые') }];
     if (Array.isArray(curvesList)) {
         curvesList.forEach((entry, i) => {
             opts.push({ value: i, label: `${i + 1}. ${entry && entry.name ? entry.name : t('кривая {0}', i + 1)}` });
@@ -386,7 +386,7 @@ export function initPhoenixImport(profilesApi = null) {
         if (files.length > 0 && files[0].name.toLowerCase().endsWith('.zip')) {
             await handlePhoenixZip(files[0]);
         } else {
-            showMessage('Пожалуйста, загрузите .zip архив', 'error');
+            showMessage(t('Пожалуйста, загрузите .zip архив'), 'error');
         }
     });
 
@@ -430,7 +430,7 @@ export function initPhoenixImport(profilesApi = null) {
     // Submit button
     submitBtn?.addEventListener('click', async () => {
         if (!zipBlob) {
-            showMessage('Сначала загрузите архив', 'error');
+            showMessage(t('Сначала загрузите архив'), 'error');
             return;
         }
         await submitPhoenixData();
@@ -447,7 +447,7 @@ export function initPhoenixImport(profilesApi = null) {
             // Динамический импорт JSZip (уже загружен в dashboard.html, но используем dynamic для безопасности)
             const JSZip = window.JSZip;
             if (!JSZip) {
-                showMessage('Ошибка: JSZip не загружен', 'error');
+                showMessage(t('Ошибка: JSZip не загружен'), 'error');
                 return;
             }
 
@@ -460,7 +460,7 @@ export function initPhoenixImport(profilesApi = null) {
                 return upper.endsWith('.TBL') && !zip.files[n].dir;
             });
             if (tblCandidates.length === 0) {
-                showMessage('Архив не содержит .TBL файлов. Содержимое: ' + fileNames.slice(0, 10).join(', '), 'error');
+                showMessage(t('Архив не содержит .TBL файлов. Содержимое: {0}', fileNames.slice(0, 10).join(', ')), 'error');
                 return;
             }
 
@@ -484,7 +484,7 @@ export function initPhoenixImport(profilesApi = null) {
 
             stations = buildStationList(stationInfos, tblFallbackNames);
             if (stations.length === 0) {
-                showMessage('Не удалось распознать ни одной станции из .TBL файлов архива', 'error');
+                showMessage(t('Не удалось распознать ни одной станции из .TBL файлов архива'), 'error');
                 return;
             }
             activeStationIdx = 0;
@@ -521,11 +521,11 @@ export function initPhoenixImport(profilesApi = null) {
             renderStationPlot();
 
             preview.classList.remove('hidden');
-            showMessage('Архив успешно распознан. Проверьте данные и нажмите «Отправить».', 'success');
+            showMessage(t('Архив успешно распознан. Проверьте данные и нажмите «Отправить».'), 'success');
 
         } catch (err) {
             console.error('[PHOENIX] Zip processing error:', err);
-            showMessage(`Ошибка обработки архива: ${err.message}`, 'error');
+            showMessage(t('Ошибка обработки архива: {0}', err.message), 'error');
         }
     }
 
@@ -552,7 +552,7 @@ export function initPhoenixImport(profilesApi = null) {
         const note = document.getElementById('phoenix-station-plot-note');
         if (!layout) {
             mapDiv.classList.add('phoenix-map-fallback');
-            mapDiv.innerHTML = '<div class="phoenix-map-fallback-inner">Ни одна станция в архиве не имеет валидных координат — схему показать нельзя.</div>';
+            mapDiv.innerHTML = `<div class="phoenix-map-fallback-inner">${escapeHtml(t('Ни одна станция в архиве не имеет валидных координат — схему показать нельзя.'))}</div>`;
             _stationPlotLayout = null;
             if (note) {
                 note.textContent = '';
@@ -642,7 +642,12 @@ export function initPhoenixImport(profilesApi = null) {
             ['Частота дискретизации', info.sampleRate ? `${info.sampleRate} Гц` : '—'],
             ['Магн. склонение', info.declination != null ? `${info.declination}°` : '—'],
         ];
-        stationInfo.innerHTML = rows.map(([k, v]) =>
+        stationInfo.innerHTML = rows.map(([k, v]) => [
+            t(k),
+            // значения с русскими единицами («123 м», «100 Гц», «Ex=30 м, Ey=30 м»)
+            // переводятся шаблонными ключами словаря
+            t(v),
+        ]).map(([k, v]) =>
             `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--color-border-light);">
                 <span style="color:var(--color-text-secondary);font-size:var(--text-sm);">${escapeHtml(k)}</span>
                 <span style="font-weight:500;font-size:var(--text-sm);">${escapeHtml(v)}</span>
@@ -710,7 +715,7 @@ export function initPhoenixImport(profilesApi = null) {
      */
     function drawCalCurves(curvesList) {
         if (!calCanvas || curvesList.length === 0) {
-            if (calLegend) calLegend.textContent = 'Калибровочные кривые не найдены в архиве';
+            if (calLegend) calLegend.textContent = t('Калибровочные кривые не найдены в архиве');
             return;
         }
 
@@ -732,7 +737,7 @@ export function initPhoenixImport(profilesApi = null) {
         // Во время перетаскивания диапазоны заморожены (_calFrozenRanges), иначе точка «прилипает» к краю.
         const dataRanges = _calFrozenRanges || computeCurveRanges(curvesList, visibleIdx);
         if (!dataRanges) {
-            if (calLegend) calLegend.textContent = 'Нет данных для отрисовки';
+            if (calLegend) calLegend.textContent = t('Нет данных для отрисовки');
             return;
         }
 
@@ -848,8 +853,8 @@ export function initPhoenixImport(profilesApi = null) {
 
         if (calLegend) {
             const hint = selectedCurveIdx >= 0
-                ? '(сплошная = амплитуда, пунктир = фаза; показана только выбранная кривая, остальные скрыты)'
-                : '(сплошная = амплитуда, пунктир = фаза; выберите кривую в списке — перетаскивайте её точки)';
+                ? t('(сплошная = амплитуда, пунктир = фаза; показана только выбранная кривая, остальные скрыты)')
+                : t('(сплошная = амплитуда, пунктир = фаза; выберите кривую в списке — перетаскивайте её точки)');
             calLegend.innerHTML = legendParts.join(' &nbsp;|&nbsp; ') +
                 ` <span style="color:#94a3b8;">${hint}</span>`;
         }

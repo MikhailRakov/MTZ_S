@@ -236,7 +236,7 @@ export function initProfilesImport() {
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Всего ячеек</div>
-                            <div class="stat-value">${totalCells.toLocaleString()}</div>
+                            <div class="stat-value">${totalCells.toLocaleString(getLocale())}</div>
                         </div>
                         <div class="stat-item">
                             <div class="stat-label">Станций наблюдения</div>
@@ -308,7 +308,11 @@ export function initProfilesImport() {
             useGeneratedBtn.textContent = t('Сетка добавлена');
             useGeneratedBtn.classList.add('is-added');
 
-            readyCoarseName.textContent = 'Coarse.dat (сгенерирован)';
+            readyCoarseName.textContent = t('Coarse.dat (сгенерирован)');
+            // Признак «файл сгенерирован и уже приложен» храним в dataset:
+            // textContent переводится автоматически, искать в нём русское
+            // слово «сгенерирован» при переключённом языке нельзя.
+            readyCoarseName.dataset.generated = '1';
             // Если ячейки редактировались — подпись сразу покажет число правок
             updateEditedStatus();
 
@@ -375,17 +379,18 @@ export function initProfilesImport() {
         if (n > 0) {
             statusEl.classList.remove('hidden');
             statusEl.innerHTML =
-                `<strong>Изменено ячеек: ${n.toLocaleString(getLocale())}</strong> — ` +
-                `сопротивления отличаются от фона (${coarse.config.defaultRho} Ω·м). ` +
-                `Coarse.dat будет пересобран при скачивании или отправке на расчёт.`;
+                `<strong>${t('Изменено ячеек: {0}', n.toLocaleString(getLocale()))}</strong> ` +
+                `${t('— сопротивления отличаются от фона ({0} Ω·м).', coarse.config.defaultRho)} ` +
+                `${t('Coarse.dat будет пересобран при скачивании или отправке на расчёт.')}`;
         } else {
             statusEl.classList.add('hidden');
         }
         // Обновить подпись у готового файла, если он уже добавлен
-        const modified = n > 0 ? `, изменено ${n.toLocaleString(getLocale())} ячеек` : '';
-        const wasAttached = readyCoarseName && readyCoarseName.textContent.includes('сгенерирован');
+        const wasAttached = readyCoarseName && readyCoarseName.dataset.generated === '1';
         if (wasAttached) {
-            readyCoarseName.textContent = `Coarse.dat (сгенерирован${modified})`;
+            readyCoarseName.textContent = n > 0
+                ? t('Coarse.dat (сгенерирован, изменено {0} ячеек)', n.toLocaleString(getLocale()))
+                : t('Coarse.dat (сгенерирован)');
             // Если файл уже был приложен к форме — перевкладываем актуальную версию,
             // иначе на расчёт уйдёт снапшот с устаревшими сопротивлениями
             if (fileInputC && fileInputC.files.length > 0) {
@@ -432,7 +437,8 @@ export function initProfilesImport() {
         const dtC = new DataTransfer();
         dtC.items.add(coarseFile);
         fileInputC.files = dtC.files;
-        readyCoarseName.textContent = `Coarse.dat (сетка .npz: ${coarseFromMesh.nX}×${coarseFromMesh.nY}×${coarseFromMesh.nZ})`;
+        readyCoarseName.textContent = t('Coarse.dat (сетка .npz: {0}×{1}×{2})', coarseFromMesh.nX, coarseFromMesh.nY, coarseFromMesh.nZ);
+        delete readyCoarseName.dataset.generated;
 
         const dtP = new DataTransfer();
         dtP.items.add(profilesFile);
@@ -499,8 +505,8 @@ export function resetProfiles() {
 
     if (profilesUploadArea) {
         profilesUploadArea.innerHTML = `
-            <h3>Drop Profiles.dat here or click to browse</h3>
-            <p style="color: #999; margin-top: 10px;">Supported format: Profiles.dat (MT data file)</p>
+            <h3>Загрузите Profiles.dat</h3>
+            <p style="color: #999; margin-top: 10px;">Для автоматической генерации coarse сетки</p>
         `;
     }
 

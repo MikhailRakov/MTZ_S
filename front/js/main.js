@@ -5,6 +5,7 @@ import { openCreateSolutionModal, closeCreateSolutionModal, showCreateSolutionEr
 import { handleFileUpload } from './utils/upload_file_form.js'
 import { initCoarseGenerator } from './utils/dashboardCoarseIntegration.js';
 import { getCurrentToken, setCurrentToken } from './utils/currentToken.js';
+import { initGuestPreview, teardownGuestPreview } from './utils/guestPreview.js';
 import { t } from './i18n/i18n.js';
 export { currentIDToken}
 
@@ -21,6 +22,10 @@ const elements = {
     profileName: document.getElementById('profile-name'),
     profileEmail: document.getElementById('profile-email'),
     logoutBtn: document.getElementById('logout-btn'),
+    googleLoginBtn: document.getElementById('google-login-btn'),
+    loginError: document.getElementById('login-error'),
+    guestPreviewSection: document.getElementById('guest-preview-section'),
+    guestPreviewViewer: document.getElementById('guest-preview-viewer'),
     blockLeft: document.querySelector('.block-left'),
     blockRight: document.querySelector('.block-right'),
     solutionsListPlaceholder: document.getElementById('solutions-list-placeholder'),
@@ -60,11 +65,38 @@ try {
     // Показать ошибку в UI, если нужно
 }
 
+// Переключает UI между рабочим режимом (пользователь вошёл) и гостевым
+// (предпросмотр 3D-модели из preview.zip + кнопка входа через Google).
+function enterUserMode() {
+    document.body.classList.remove('guest-mode');
+    if (elements.googleLoginBtn) {
+        elements.googleLoginBtn.classList.add('hidden');
+        elements.googleLoginBtn.disabled = false;
+    }
+    if (elements.loginError) elements.loginError.classList.add('hidden');
+    if (elements.userAvatarSmall) elements.userAvatarSmall.classList.remove('hidden');
+    if (elements.guestPreviewSection) elements.guestPreviewSection.classList.add('hidden');
+    teardownGuestPreview();
+}
+
+function enterGuestMode() {
+    document.body.classList.add('guest-mode');
+    if (elements.googleLoginBtn) {
+        elements.googleLoginBtn.classList.remove('hidden');
+        elements.googleLoginBtn.disabled = false;
+    }
+    if (elements.userAvatarSmall) elements.userAvatarSmall.classList.add('hidden');
+    if (elements.profileDropdown) elements.profileDropdown.classList.remove('show');
+    if (elements.guestPreviewSection) elements.guestPreviewSection.classList.remove('hidden');
+    initGuestPreview(elements.guestPreviewViewer);
+}
+
 if (auth) {
     auth.onAuthStateChanged((user) => {
         if (user) {
             currentUser = user;
             console.log("[AUTH] Пользователь аутентифицирован:", user.uid);
+            enterUserMode();
 
             user.getIdToken(true)
                 .then((idToken) => {
@@ -114,26 +146,52 @@ if (auth) {
                 });
         } else {
             currentUser = null;
+            currentIDToken = null;
+            setCurrentToken(null);
             console.log("[AUTH] Пользователь не аутентифицирован");
-            // Сбросить UI, показать сообщение о необходимости входа
-            if (elements.solutionsListPlaceholder) {
-                elements.solutionsListPlaceholder.textContent = 'Вы не вошли в систему.';
-                elements.solutionsListPlaceholder.classList.remove('hidden');
-            }
-            if (elements.solutionsListContainer) {
-                elements.solutionsListContainer.innerHTML = '';
-            }
-            if (elements.solutionDetailsPlaceholder) {
-                elements.solutionDetailsPlaceholder.textContent = 'Войдите, чтобы просмотреть или создать решения.';
-                elements.solutionDetailsPlaceholder.classList.remove('hidden');
-            }
-            if (elements.solutionDetailsContainer) {
-                elements.solutionDetailsContainer.classList.add('hidden');
-            }
-            if (elements.fileUploadSection) {
-                fileUploadForm.classList.add('hidden');
-            }
+            enterGuestMode();
         }
+    });
+} else {
+    // Firebase не инициализирован (нет конфигурации) — показываем гостевой
+    // предпросмотр; кнопка входа сообщит об ошибке инициализации.
+    enterGuestMode();
+}
+
+// Кнопка входа через Google в шапке (повторяет вход с удалённой login.html)
+if (elements.googleLoginBtn) {
+    elements.googleLoginBtn.addEventListener('click', () => {
+        const btn = elements.googleLoginBtn;
+        const errorEl = elements.loginError;
+        const showLoginError = (message) => {
+            if (!errorEl) return;
+            errorEl.textContent = message;
+            errorEl.classList.remove('hidden');
+        };
+
+        if (typeof firebase === 'undefined' || !firebase.auth) {
+            showLoginError(t('Ошибка инициализации приложения'));
+            return;
+        }
+        if (errorEl) errorEl.classList.add('hidden');
+
+        const provider = new firebase.auth.GoogleAuthProvider();
+        // Принудительно показываем выбор аккаунта
+        provider.setCustomParameters({
+            'prompt': 'select_account'
+        });
+
+        btn.disabled = true;
+        firebase.auth().signInWithPopup(provider)
+            .then((result) => {
+                console.log("Вход успешен:", result?.user?.uid);
+                window.location.assign('/dashboard.html');
+            })
+            .catch((error) => {
+                console.error("Ошибка входа:", error);
+                btn.disabled = false;
+                showLoginError(t('Ошибка входа: {0}', error?.message || String(error)));
+            });
     });
 }
 
@@ -207,7 +265,7 @@ if (elements.createSolutionForm) {
             if (!response.ok) {
                 const errorText = await response.text();
                 console.error(`[CREATE SOLUTION] Ошибка от API:`, response.status, errorText);
-                throw new Error(`Ошибка сервера: ${response.status}`);
+                throw new Error(t('Ошибка сервера: {0}', response.status));
             }
 
             const newSolution = await response.json();
@@ -246,7 +304,7 @@ if (elements.logoutBtn) {
         if (auth) {
             auth.signOut()
                 .then(() => {
-                    window.location.href = '/login.html';
+                    window.location.href = '/dashboard.html';
                 })
                 .catch((error) => {
                     console.error("Ошибка выхода:", error);
@@ -276,7 +334,7 @@ window.requestDownload = async function(s3Key) {
     
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Сервер вернул ${res.status}: ${errText}`);
+      throw new Error(t('Сервер вернул {0}: {1}', res.status, errText));
     }
     
     const { download_url } = await res.json();
@@ -381,7 +439,9 @@ initCoarseGenerator();
             consumersEl.textContent = consumers;
             if (pendingEl) pendingEl.textContent = totalPending;
             if (breakdownEl) {
-                breakdownEl.textContent = `расчёт ${calcPending} · Phoenix ${phoenixPending}`;
+                // #queue-stats-breakdown помечен data-i18n="skip" (наблюдатель его
+                // не переводит), поэтому строку переводим явно через t().
+                breakdownEl.textContent = t('расчёт {0} · Phoenix {1}', calcPending, phoenixPending);
             }
 
             // Обновляем состояние виджета
@@ -391,7 +451,7 @@ initCoarseGenerator();
             } else {
                 widget.classList.add('queue-offline');
             }
-            widget.title = `Расчёт: ${calcPending} задач, ${consumers} серверов · Phoenix: ${phoenixPending} задач`;
+            widget.title = t('Расчёт: {0} задач, {1} серверов · Phoenix: {2} задач', calcPending, consumers, phoenixPending);
 
         } catch (error) {
             console.warn('[QUEUE STATS] Failed to fetch:', error.message);

@@ -9,6 +9,7 @@
 
 import { formatRho } from './colorScaleLegend.js';
 import { colormaps } from './colormaps.js';
+import { t, getLocale } from '../i18n/i18n.js';
 const DEFAULT_MAX_BINS = 64;
 const DEGRADED_BIN_COUNT = 48;
 
@@ -179,7 +180,10 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
         const visible = viewer._visibleCellCount;
         const total = modelData.rhoValues?.length || 0;
         if (Number.isFinite(visible)) {
-            options.hintEl.textContent = `Видно ${visible.toLocaleString()} / ${total.toLocaleString()} ячеек`;
+            options.hintEl.textContent = t(
+                'Видно {0} / {1} ячеек',
+                visible.toLocaleString(getLocale()), total.toLocaleString(getLocale())
+            );
         } else {
             options.hintEl.textContent = 'Линия — alpha(ρ)';
         }
@@ -308,7 +312,7 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
                       x="${(x - half).toFixed(2)}" y="${y.toFixed(2)}"
                       width="${(half * 2).toFixed(2)}" height="${h.toFixed(2)}" rx="1.5"
                       fill="${fill}">
-                    <title>${formatRho(bin.rho)} Ω·м — ${bin.count.toLocaleString()} яч. · alpha ${binAlpha.toFixed(2)}</title>
+                    <title>${t('{0} Ω·м — {1} яч. · alpha {2}', formatRho(bin.rho), bin.count.toLocaleString(getLocale()), binAlpha.toFixed(2))}</title>
                 </rect>
             `;
         }).join('');
@@ -334,8 +338,8 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
                         tabindex="0" role="slider" aria-orientation="vertical"
                         aria-valuemin="0" aria-valuemax="1"
                         aria-valuenow="${p.alpha.toFixed(2)}"
-                        aria-label="${formatRho(p.rho)} Ω·м">
-                    <title>${formatRho(p.rho)} Ω·м · alpha ${p.alpha.toFixed(2)} (двойной клик — удалить)</title>
+                        aria-label="${t('{0} Ω·м', formatRho(p.rho))}">
+                    <title>${t('{0} Ω·м · alpha {1} (двойной клик — удалить)', formatRho(p.rho), p.alpha.toFixed(2))}</title>
                 </circle>
             `;
         }).join('');
@@ -351,7 +355,7 @@ export function createRhoTransferFunction(container, modelData, viewer, options 
 
         container.innerHTML = `
             <svg class="rho-transfer-svg" xmlns="${SVG_NS}" viewBox="0 0 ${width} ${HEIGHT}" preserveAspectRatio="none"
-                 role="img" aria-label="Гистограмма сопротивлений и кривая alpha">
+                 role="img" aria-label="${t('Гистограмма сопротивлений и кривая alpha')}">
                 <rect class="rho-transfer-plot-bg" x="${plotLeft}" y="${plotTop}"
                       width="${plotWidth}" height="${plotHeight}"></rect>
                 ${gridLines}

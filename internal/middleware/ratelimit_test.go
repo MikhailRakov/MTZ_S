@@ -145,6 +145,8 @@ func TestSecurityHeaders(t *testing.T) {
 		"frame-ancestors 'none'",
 		"worker-src 'self' blob:",
 		"https://www.gstatic.com",
+		"frame-src 'self' https://*.firebaseapp.com https://*.google.com https://*.googleapis.com",
+		"connect-src 'self' https://*.googleapis.com https://*.google.com https://*.gstatic.com https://*.firebaseapp.com",
 	} {
 		if !strings.Contains(csp, part) {
 			t.Errorf("CSP %q must contain %q", csp, part)

@@ -42,6 +42,8 @@
  * Модуль не зависит от DOM: чистые функции для переиспользания в конвертере.
  */
 
+import { t } from '../../i18n/i18n.js';
+
 // ---------------------------------------------------------------------------
 // .TBL — конфигурация записи
 // ---------------------------------------------------------------------------
@@ -377,7 +379,7 @@ function detectCalRowSize(bytes) {
 export function parseCalFile(buffer) {
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     if (bytes.byteLength < CAL_HEADER_SIZE + 8) {
-        throw new Error('Файл калибровки слишком короткий');
+        throw new Error(t('Файл калибровки слишком короткий'));
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const decoder = new TextDecoder('ascii');
@@ -394,7 +396,7 @@ export function parseCalFile(buffer) {
 
     const rowSize = detectCalRowSize(bytes);
     if (!rowSize) {
-        throw new Error('Не удалось определить структуру таблицы калибровки');
+        throw new Error(t('Не удалось определить структуру таблицы калибровки'));
     }
     const floatsPerRow = (rowSize - 8) / 4;
 

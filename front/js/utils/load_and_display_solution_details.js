@@ -18,6 +18,10 @@ let detailsContainerEl = null;
 let statusPollTimer = null;
 let _pollBackoffMs = 10000; // start at 10s, grow to 60s when status unchanged
 let _lastPollStatus = null;
+// Сервер читает S3 до 3 с и синхронизирует статус в Firestore до 5 с.
+// Клиентский таймаут должен быть больше, иначе браузер обрывает запрос
+// раньше, чем сервер успевает вернуть fallback status=unknown.
+const STATUS_FETCH_TIMEOUT_MS = 12000;
 
 const IN_PROGRESS_STATUSES = ['running', 'queued', 'pending', 'processing', 'in_progress', 'waiting'];
 
@@ -59,7 +63,7 @@ function startStatusPolling(solutionId, idToken) {
 
     const poll = async () => {
         try {
-            const data = await apiCallWithTimeout(`/api/users/self/solutions/${solutionId}/status`, 'GET', null, {}, idToken, 5000);
+            const data = await apiCallWithTimeout(`/api/users/self/solutions/${solutionId}/status`, 'GET', null, {}, idToken, STATUS_FETCH_TIMEOUT_MS);
             updateStatusBadge(data);
             const st = (data && data.status) || 'unknown';
 
@@ -471,7 +475,7 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
         // после этого отображаем все блоки страницы одновременно
         const [solutionData, statusData, files] = await Promise.all([
             apiCallWithTimeout(`/api/users/self/solutions/${solutionID}`, 'GET', null, {}, idToken, 5000),
-            apiCallWithTimeout(`/api/users/self/solutions/${solutionID}/status`, 'GET', null, {}, idToken, 3000)
+            apiCallWithTimeout(`/api/users/self/solutions/${solutionID}/status`, 'GET', null, {}, idToken, STATUS_FETCH_TIMEOUT_MS)
                 .catch(statusError => {
                     console.warn(`[SOLUTION DETAILS] Failed to fetch status for ${solutionID}:`, statusError);
                     return { status: 'unknown', message: 'Failed to load status' };
@@ -487,7 +491,7 @@ export async function loadAndDisplaySolutionDetails(solutionID, idToken, solutio
 
         const solutionName = solutionData.name || 'Без названия';
         //const createdAtString = "01.03.2026";
-        const createdAtString =new Date(solutionData['create_date']).toLocaleString(undefined,{
+        const createdAtString = new Date(solutionData['create_date']).toLocaleString(getLocale(),{
             day: 'numeric',
             month: 'long',
             year: 'numeric',

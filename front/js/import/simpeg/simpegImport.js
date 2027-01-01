@@ -112,7 +112,7 @@ export function initSimpegImport(profilesApi) {
             simpegUploadArea.innerHTML = `
                 <p><strong>${escapeHtml(file.name)}</strong></p>
                 <p style="font-size: 0.85em; color: var(--color-text-tertiary); margin-top: 8px;">
-                    Прочитано: ${nFreq} периодов, ${nStations} станций
+                    ${t('Прочитано: {0} периодов, {1} станций', nFreq, nStations)}
                 </p>
             `;
 
@@ -212,7 +212,7 @@ export function initSimpegImport(profilesApi) {
                 coarseFromMesh = buildCoarseFromSimpeg(simpegNpz);
             } catch (err) {
                 console.error('[SIMPEG→COARSE]', err);
-                alert(t('Не удалось построить Coarse.dat из сетки .npz:\n{0}', err.message));
+                alert(t('Не удалось построить Coarse.dat из сетки .npz: {0}', err.message));
                 return;
             }
         }

@@ -29,16 +29,9 @@
             firebase.initializeApp(firebaseConfig);
         }
 
-        // Проверяем состояние аутентификации и перенаправляем
-        firebase.auth().onAuthStateChanged((user) => {
-            if (user) {
-                // Пользователь вошел - перенаправляем на dashboard
-                window.location.href = '/dashboard.html';
-            } else {
-                // Пользователь не вошел - перенаправляем на login
-                window.location.href = '/login.html';
-            }
-        });
+        // Авторизация встроена в dashboard.html: он показывает рабочую панель
+        // для вошедших и превью модели с кнопкой входа для гостей.
+        window.location.replace('/dashboard.html');
     </script>
 </body>
 </html>

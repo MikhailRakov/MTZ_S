@@ -71,10 +71,25 @@ export async function apiCall(url, method = 'GET', data = null, headers = {}, id
  */
 export async function apiCallWithTimeout(url, method = 'GET', data = null, headers = {}, idToken = null, timeoutMs = 5000) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
 
     try {
         return await apiCall(url, method, data, headers, idToken, { signal: controller.signal });
+    } catch (error) {
+        if (timedOut) {
+            // Браузер бросает AbortError без причины; подменяем на понятную
+            // ошибку таймаута, чтобы в логах и UI не было «signal is aborted
+            // without reason».
+            const timeoutError = new Error(`Request timed out after ${timeoutMs} ms`);
+            timeoutError.name = 'TimeoutError';
+            timeoutError.cause = error;
+            throw timeoutError;
+        }
+        throw error;
     } finally {
         clearTimeout(timeoutId);
     }
